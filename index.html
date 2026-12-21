@@ -2,12 +2,15 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Mi Calendario</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#1a73e8">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="mobile.css">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
 
@@ -42,15 +45,6 @@
     </select>
     <button id="sync" class="icon" title="Sincronizar">⟳</button>
     <button id="signOut" title="Cerrar sesión">Salir</button>
-    <button id="more" class="icon" aria-label="Más opciones">⋮</button>
-    <div id="moreMenu" hidden>
-      <button data-view="month">Mes</button>
-      <button data-view="week">Semana</button>
-      <button data-view="agenda">Agenda</button>
-      <hr>
-      <button data-act="sync">Sincronizar</button>
-      <button data-act="out">Cerrar sesión</button>
-    </div>
   </header>
 
   <div id="app">
@@ -99,14 +93,14 @@
       <button type="button" id="fCancel">Cancelar</button>
       <button type="submit" class="primary">Guardar</button>
     </div>
-    <button type="button" id="fDelete2" class="danger mobileonly">Eliminar evento</button>
   </form>
 </dialog>
 
-<button id="fab" aria-label="Nuevo evento">+</button>
+<div id="m" hidden></div>
 <div id="toast" hidden></div>
 
 <script src="config.js"></script>
+<script src="mobile.js"></script>
 <script src="app.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="window.gsiReady&&window.gsiReady()"></script>
 </body>

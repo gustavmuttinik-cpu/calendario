@@ -11,10 +11,12 @@ const state = {
   events: [],
   token: null, tokenExp: 0, client: null, demo: false,
   editing: null,
-  sel: new Date(),
 };
 
-const isMobile = () => matchMedia('(max-width:760px)').matches;
+const mqMobile = matchMedia('(max-width:760px), (pointer:coarse) and (max-height:500px)');
+const isMobile = () => mqMobile.matches;
+mqMobile.addEventListener('change', () => location.reload());
+
 /* ---------- utilidades de fecha ---------- */
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -49,6 +51,7 @@ function initClient() {
   state.client = google.accounts.oauth2.initTokenClient({
     client_id: getClientId(),
     scope: SCOPE,
+    error_callback: e => state.authErr?.(e),
     callback: r => {
       if (r.error) { $('#loginErr').textContent = 'Error de Google: ' + r.error; showLogin(); return; }
       setToken(r); localStorage.signedIn = '1'; start();
@@ -61,11 +64,12 @@ function refreshToken() {
   return new Promise((res, rej) => {
     initClient();
     if (!state.client) return rej(new Error('Sin cliente de Google'));
+    state.authErr = e => rej(new Error(e.type || 'ventana cerrada'));
     state.client.callback = r => {
       if (r.error) return rej(new Error(r.error));
       setToken(r); res();
     };
-    state.client.requestAccessToken({ prompt: '' });
+    state.client.requestAccessToken({ prompt: '', login_hint: localStorage.hint || undefined });
   });
 }
 
@@ -75,7 +79,15 @@ function showLogin() {
   $('#setup').hidden = hasId; $('#signIn').hidden = !hasId;
 }
 
+function restoreToken() {
+  try {
+    const s = JSON.parse(localStorage.tok || 'null');
+    if (s && s.e > Date.now()) { state.token = s.t; state.tokenExp = s.e; }
+  } catch { /* ignorar */ }
+}
+
 function autoLogin() {
+  if (M.on) return;
   if (state.demo || state.token || localStorage.signedIn !== '1') return;
   try {
     const s = JSON.parse(localStorage.tok || 'null');
@@ -87,12 +99,14 @@ function autoLogin() {
 /* ---------- API ---------- */
 async function api(path, opt = {}) {
   if (state.demo) return demoApi(path, opt);
-  if (Date.now() > state.tokenExp) await refreshToken();
+  const expired = () => Object.assign(new Error('la sesión ha caducado'), { auth: true });
+  if (Date.now() > state.tokenExp) { if (isMobile()) throw expired(); await refreshToken(); }
   const r = await fetch(API + path, {
     ...opt,
     headers: { Authorization: 'Bearer ' + state.token, 'Content-Type': 'application/json', ...(opt.headers || {}) },
   });
   if (r.status === 204) return null;
+  if (r.status === 401) { state.tokenExp = 0; throw expired(); }
   if (!r.ok) {
     const j = await r.json().catch(() => ({}));
     throw new Error(j.error?.message || ('HTTP ' + r.status));
@@ -103,6 +117,7 @@ const calPath = id => `/calendars/${encodeURIComponent(id)}/events`;
 
 /* ---------- carga de datos ---------- */
 async function start() {
+  if (isMobile()) { M.start(); return; }
   $('#login').hidden = true; $('#shell').hidden = false;
   $('#demoNote').hidden = !state.demo;
   try {
@@ -163,8 +178,6 @@ function render() {
     $('#title').textContent = `${fmt({ day: 'numeric', month: 'short' }, s)} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}`;
   } else $('#title').textContent = 'Próximos 30 días';
   $('#view').value = state.view;
-  $('#main').className = (isMobile() && state.view === 'month') ? 'm-month' : '';
-  $('#today').dataset.n = new Date().getDate();
   $('#main').innerHTML = state.view === 'month' ? monthHTML() : state.view === 'week' ? weekHTML() : agendaHTML();
   if (state.view === 'week') {
     const main = $('#main');
@@ -183,32 +196,17 @@ const evAttr = e => `data-id="${esc(e.id)}" data-cal="${esc(e._cal.id)}"`;
 function monthHTML() {
   const [s] = range();
   const names = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
-  let h = '<div class="mwrap">' + `<div class="dowrow">${names.map(n => `<div>${n}</div>`).join('')}</div><div class="month">`;
+  let h = `<div class="dowrow">${names.map(n => `<div>${n}</div>`).join('')}</div><div class="month">`;
   const today = ymd(new Date());
   for (let i = 0; i < 42; i++) {
     const day = addDays(s, i), evs = eventsOnDay(day);
-    const cls = ['cell', day.getMonth() !== state.date.getMonth() ? 'other' : '', ymd(day) === today ? 'today' : '', ymd(day) === ymd(state.sel) ? 'sel' : ''].join(' ');
+    const cls = ['cell', day.getMonth() !== state.date.getMonth() ? 'other' : '', ymd(day) === today ? 'today' : ''].join(' ');
     h += `<div class="${cls}" data-day="${ymd(day)}"><span class="n">${day.getDate()}</span>`;
-    h += evs.slice(0, 3).map(e => `<span class="chip ${isAll(e) ? '' : 'timed'}" style="--c:${color(e)}" ${evAttr(e)}>${isAll(e) ? '' : '<span class="tm">' + fmtTime(evStart(e)) + ' </span>'}${esc(e.summary || '(sin título)')}</span>`).join('');
+    h += evs.slice(0, 3).map(e => `<span class="chip ${isAll(e) ? '' : 'timed'}" style="--c:${color(e)}" ${evAttr(e)}>${isAll(e) ? '' : fmtTime(evStart(e)) + ' '}${esc(e.summary || '(sin título)')}</span>`).join('');
     if (evs.length > 3) h += `<div class="more">+${evs.length - 3} más</div>`;
     h += '</div>';
   }
-  return h + '</div></div>' + (isMobile() ? dayPanelHTML() : '');
-}
-
-function dayPanelHTML() {
-  const d = state.sel, evs = eventsOnDay(d);
-  let h = `<div class="daypanel"><div class="dphead"><b>${d.getDate()}</b>${esc(d.toLocaleDateString('es-ES', { weekday: 'long' }))}</div>`;
-  h += evs.length
-    ? evs.map(e => `<div class="dpev" style="--c:${color(e)}" ${evAttr(e)}><span class="bar"></span><div class="dpt"><b>${esc(e.summary || '(sin título)')}</b><small>${isAll(e) ? 'Todo el día' : fmtTime(evStart(e)) + ' – ' + fmtTime(evEnd(e))}${e.location ? ' · ' + esc(e.location) : ''}</small></div></div>`).join('')
-    : '<div class="dpempty">Sin eventos. Pulsa + para añadir uno.</div>';
   return h + '</div>';
-}
-
-function selectDay(d) {
-  state.sel = d;
-  if (d.getMonth() !== state.date.getMonth() || d.getFullYear() !== state.date.getFullYear()) { state.date = new Date(d); load(); }
-  else render();
 }
 
 function weekHTML() {
@@ -280,7 +278,6 @@ function openDialog(ev, defaults) {
   state.editing = ev || null;
   $('#dlgTitle').textContent = ev ? 'Editar evento' : 'Nuevo evento';
   $('#fDelete').hidden = !ev;
-  $('#fDelete2').hidden = !ev;
   fillCalSelect(ev?._cal.id);
   $('#fCal').disabled = !!ev;
   const all = ev ? isAll(ev) : false;
@@ -325,6 +322,7 @@ async function saveEvent(e) {
     : rem === 'none' ? { useDefault: false, overrides: [] }
       : { useDefault: false, overrides: [{ method: 'popup', minutes: +rem }] };
   try {
+    if (state.editing) for (const k of ['start', 'end']) body[k] = all ? { dateTime: null, timeZone: null, ...body[k] } : { date: null, ...body[k] };
     if (state.editing) await api(`${calPath(state.editing._cal.id)}/${encodeURIComponent(state.editing.id)}`, { method: 'PATCH', body: JSON.stringify(body) });
     else await api(calPath($('#fCal').value), { method: 'POST', body: JSON.stringify(body) });
     $('#dlg').close(); toast('Guardado'); load();
@@ -370,18 +368,13 @@ function shift(dir) {
   if (state.view === 'month') d.setMonth(d.getMonth() + dir, 1);
   else if (state.view === 'week') d.setDate(d.getDate() + 7 * dir);
   else d.setDate(d.getDate() + 30 * dir);
-  state.date = d;
-  if (state.view === 'month') {
-    const t = new Date();
-    state.sel = (d.getMonth() === t.getMonth() && d.getFullYear() === t.getFullYear()) ? t : new Date(d.getFullYear(), d.getMonth(), 1);
-  }
-  load();
+  state.date = d; load();
 }
 
 function bind() {
   $('#prev').onclick = () => shift(-1);
   $('#next').onclick = () => shift(1);
-  $('#today').onclick = () => { state.date = new Date(); state.sel = new Date(); load(); };
+  $('#today').onclick = () => { state.date = new Date(); load(); };
   $('#sync').onclick = () => { load(); toast('Sincronizando…'); };
   $('#view').onchange = e => { state.view = localStorage.view = e.target.value; load(); };
   $('#menu').onclick = () => $('#side').classList.toggle('open');
@@ -406,17 +399,6 @@ function bind() {
     localStorage.notif = e.target.checked ? '1' : '0'; scheduleNotifs();
   };
   $('#main').onclick = e => {
-    if (isMobile() && state.view === 'month') {
-      const it = e.target.closest('.daypanel [data-id]');
-      if (it) {
-        const f = state.events.find(x => x.id === it.dataset.id && x._cal.id === it.dataset.cal);
-        if (f) openDialog(f);
-        return;
-      }
-      const dc = e.target.closest('.cell');
-      if (dc) selectDay(new Date(dc.dataset.day + 'T00:00:00'));
-      return;
-    }
     const ev = e.target.closest('[data-id]');
     if (ev) {
       const f = state.events.find(x => x.id === ev.dataset.id && x._cal.id === ev.dataset.cal);
@@ -444,28 +426,6 @@ function bind() {
     localStorage.clientId = v; $('#loginErr').textContent = ''; initClient(); showLogin();
   };
   $('#demoBtn').onclick = () => { state.demo = true; start(); };
-  $('#fDelete2').onclick = deleteEvent;
-  $('#fab').onclick = () => {
-    const s = new Date(state.sel), t = new Date();
-    if (ymd(s) === ymd(t)) s.setHours(Math.min(t.getHours() + 1, 23), 0, 0, 0); else s.setHours(9, 0, 0, 0);
-    openDialog(null, { start: s });
-  };
-  $('#more').onclick = e => { e.stopPropagation(); $('#moreMenu').hidden = !$('#moreMenu').hidden; };
-  document.addEventListener('click', () => { $('#moreMenu').hidden = true; });
-  $('#moreMenu').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.view) { state.view = localStorage.view = b.dataset.view; load(); }
-    else if (b.dataset.act === 'sync') $('#sync').click();
-    else if (b.dataset.act === 'out') $('#signOut').click();
-  };
-  let tx = 0, ty = 0;
-  $('#main').addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
-  $('#main').addEventListener('touchend', e => {
-    if (!(isMobile() && state.view === 'month') || !e.target.closest('.mwrap')) return;
-    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) shift(dx < 0 ? 1 : -1);
-  }, { passive: true });
-  matchMedia('(max-width:760px)').addEventListener('change', render);
   document.addEventListener('keydown', e => {
     if (e.target.matches('input,textarea,select') || $('#dlg').open) return;
     if (e.key === 't') $('#today').click();
@@ -490,6 +450,9 @@ function demoApi(path, opt) {
         { id: 'fest', summary: 'Festivos', backgroundColor: '#0b8043', accessRole: 'reader' },
       ],
       evs: [
+        ...[...Array(121)].map((_, i) => mk('b' + i, 'personal', 'Bocata', at(i - 60, 7, 15), at(i - 60, 8, 15))),
+        mk('x1', 'personal', 'Viaje', at(-20, 18), at(-19, 19)),
+        { id: '9b', status: 'confirmed', summary: 'Navidad', calId: 'fest', start: { date: '2026-12-25' }, end: { date: '2026-12-26' } },
         mk('1', 'personal', 'Gimnasio', at(0, 18), at(0, 19, 30)),
         mk('2', 'work', 'Reunión de equipo', at(0, 10), at(0, 11), { location: 'Sala 2' }),
         mk('3', 'work', 'Entrega informe', at(1, 12), at(1, 13)),
@@ -500,7 +463,7 @@ function demoApi(path, opt) {
         { id: '8', status: 'confirmed', summary: 'Nochebuena', calId: 'fest', start: { date: '2026-12-24' }, end: { date: '2026-12-25' } },
         { id: '9', status: 'confirmed', summary: 'Navidad', calId: 'fest', start: { date: '2026-12-25' }, end: { date: '2026-12-26' } },
       ],
-      n: 100,
+      n: 1000,
     };
   })();
   const u = new URL('http://x' + path), p = u.pathname, m = opt.method || 'GET';
@@ -514,15 +477,15 @@ function demoApi(path, opt) {
   }
   if ((mm = p.match(/^\/calendars\/([^/]+)\/events$/))) {
     const cal = decodeURIComponent(mm[1]);
-    if (m === 'POST') { D.evs.push({ id: String(++D.n), status: 'confirmed', calId: cal, ...body }); return Promise.resolve({}); }
+    if (m === 'POST') { const e = { id: String(++D.n), status: 'confirmed', calId: cal, ...body }; D.evs.push(e); return Promise.resolve(e); }
     const from = new Date(u.searchParams.get('timeMin')), to = new Date(u.searchParams.get('timeMax'));
-    return Promise.resolve({ items: D.evs.filter(e => e.calId === cal && evStart(e) < to && evEnd(e) > from) });
+    return Promise.resolve({ items: D.evs.filter(e => e.calId === cal && evStart(e) < to && evEnd(e) > from && (!u.searchParams.get('q') || e.summary.toLowerCase().includes(u.searchParams.get('q').toLowerCase()))) });
   }
   if ((mm = p.match(/^\/calendars\/([^/]+)\/events\/([^/]+)$/))) {
     const i = D.evs.findIndex(e => e.id === decodeURIComponent(mm[2]));
     if (m === 'DELETE') D.evs.splice(i, 1);
     else if (m === 'PATCH') Object.assign(D.evs[i], body);
-    return Promise.resolve(null);
+    return Promise.resolve(D.evs[i] || null);
   }
   return Promise.reject(new Error('Ruta demo no soportada'));
 }
@@ -531,4 +494,5 @@ function demoApi(path, opt) {
 bind();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
 if (new URLSearchParams(location.search).has('demo')) { state.demo = true; start(); }
+else if (isMobile() && localStorage.signedIn === '1') { restoreToken(); start(); initClient(); }
 else { showLogin(); if (window.google?.accounts) window.gsiReady(); }

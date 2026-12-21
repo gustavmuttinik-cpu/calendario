@@ -1,0 +1,589 @@
+'use strict';
+/* Interfaz móvil: mes + eventos del día. Usa state, api() y utilidades de app.js. */
+const M = (() => {
+  const GAP = 3, LANES = 5;
+  const m = { on: false, p: 0, view: null, sel: null, evs: new Map(), idx: new Map(), from: null, to: null, last: 0, fin: null, H: 50, rows: 5 };
+  const q = s => document.querySelector('#m ' + s);
+
+  /* ---------- colores: la API devuelve la paleta antigua; estos son los tonos actuales ---------- */
+  const MODERN = { '#ac725e': '#795548', '#d06b64': '#e67c73', '#f83a22': '#d50000', '#fa573c': '#f4511e', '#ff7537': '#ef6c00', '#ffad46': '#f09300', '#42d692': '#009688', '#16a765': '#0b8043', '#7bd148': '#7cb342', '#b3dc6c': '#c0ca33', '#fbe983': '#e4c441', '#fad165': '#f6bf26', '#92e1c0': '#33b679', '#9fe1e7': '#039be5', '#9fc6e7': '#4285f4', '#4986e7': '#3f51b5', '#9a9cff': '#7986cb', '#b99aff': '#b39ddb', '#c2c2c2': '#616161', '#cabdbf': '#a79b8e', '#cca6ac': '#ad1457', '#f691b2': '#d81b60', '#cd74e6': '#8e24aa', '#a47ae2': '#9e69af' };
+  const EVC = { 7: '#039be5', 9: '#3f51b5', 1: '#7986cb', 3: '#8e24aa', 4: '#e67c73', 11: '#d50000', 6: '#f4511e', 5: '#f6bf26', 2: '#33b679', 10: '#0b8043', 8: '#616161' };
+  const calOf = id => state.cals.find(c => c.id === id);
+  const calColor = c => { const b = (c?.backgroundColor || '#039be5').toLowerCase(); return MODERN[b] || b; };
+  const evColor = e => EVC[e.colorId] || calColor(calOf(e.cal));
+  const canWrite = c => ['owner', 'writer'].includes(c?.accessRole);
+
+  /* ---------- textos ---------- */
+  const mon = d => d.toLocaleDateString('es-ES', { month: 'long' });
+  const monS = d => d.toLocaleDateString('es-ES', { month: 'short' }).replace('.', '');
+  const wd = d => ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'][d.getDay()];
+  const h12 = d => `${d.getHours() % 12 || 12}:${pad(d.getMinutes())}`;
+  const h12s = d => `${h12(d)} ${d.getHours() < 12 ? 'a. m.' : 'p. m.'}`;
+  const first = d => new Date(d.getFullYear(), d.getMonth(), 1);
+  const addM = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const ttl = e => e.summary || '(Sin título)';
+
+  const svg = (p, w = 24) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const I = {
+    menu: svg('<path d="M3 5h18M3 12h18M3 19h18"/>'),
+    search: svg('<circle cx="10.5" cy="10.5" r="7.5"/><path d="M16 16l5.5 5.5"/>'),
+    plus: svg('<path d="M12 3v18M3 12h18"/>'),
+    ok: svg('<path d="M4 12.5l5.5 5.5L20 6.5"/>'),
+    back: svg('<path d="M15 4l-8 8 8 8"/>'),
+    clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/>', 19),
+    pin: svg('<path d="M12 21.5c4-4.300 7-8 7-11.500a7 7 0 10-14 0c0 3.500 3 7.200 7 11.500z"/><circle cx="12" cy="10" r="2.500"/>', 19),
+    cal: svg('<rect x="3.500" y="5" width="17" height="15.500" rx="3"/><path d="M3.500 9.500h17M8 2.500V6M16 2.500V6"/>', 19),
+    bell: svg('<path d="M6 16.500V11a6 6 0 1112 0v5.500l1.500 1.500h-15zM10 21h4"/>', 19),
+    rep: svg('<path d="M4 11V9a3 3 0 013-3h12M16 3l3 3-3 3M20 13v2a3 3 0 01-3 3H5M8 21l-3-3 3-3"/>', 19),
+    note: svg('<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8.500 9.500h7M8.500 14.500h7"/>', 19),
+    cam: svg('<rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 11l6-3.500v9L16 13"/>', 19),
+    del: svg('<path d="M4 6.500h16M9 6V3.500h6V6M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6"/>', 19),
+  };
+  const calGlyph = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path fill="currentColor" d="M3 0h1.500v1.500h5V0H11v1.500h.5A2 2 0 0113.500 3.500V4H.5v-.5a2 2 0 012-2H3zM.5 5.300h13V12a2 2 0 01-2 2h-9a2 2 0 01-2-2z"/><path stroke="#04180e" stroke-width="1.200" d="M3.500 8h7M3.500 10.700h4"/></svg>';
+
+  /* ---------- estructura ---------- */
+  function build() {
+    const el = document.querySelector('#m');
+    el.innerHTML = `
+    <header class="mh"><button id="mMenu" aria-label="Menú">${I.menu}</button><h1></h1>
+      <button id="mSearch" aria-label="Buscar">${I.search}</button>
+      <button id="mToday" aria-label="Ir a hoy"><span></span></button></header>
+    <div class="mdow">${['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'].map(x => `<div>${x}</div>`).join('')}</div>
+    <div class="stage"><div class="pager"><div class="page"></div><div class="page"></div><div class="page"></div></div>
+      <section class="day"><div class="din"><div class="dh"></div><div class="list"></div></div></section></div>
+    <button class="auth" hidden>Toca para volver a conectar con Google</button>
+    <form class="pill" autocomplete="off"><input id="mQuick" enterkeyhint="done" aria-label="Añadir evento rápido"><button aria-label="Añadir">${I.plus}</button></form>
+    <div id="mDrawer" class="ov drawer" hidden><div class="scrim"></div><nav></nav></div>
+    <div id="mFind" class="ov full" hidden><div class="fh"><button type="button" aria-label="Volver">${I.back}</button><input type="search" placeholder="Buscar eventos" enterkeyhint="search"></div><div class="fr"></div></div>
+    <div id="mForm" class="ov full" hidden></div>
+    <div id="mAsk" class="ov ask" hidden><div class="scrim"></div><div class="box"></div></div>`;
+    bindUI();
+  }
+
+  /* ---------- datos ---------- */
+  const slim = (e, cal) => ({ id: e.id, cal, summary: e.summary, start: e.start, end: e.end, colorId: e.colorId, location: e.location, description: e.description, recurringEventId: e.recurringEventId, reminders: e.reminders, hangoutLink: e.hangoutLink });
+  const key = e => e.cal + '|' + e.id;
+
+  function reindex() {
+    const groups = new Map();
+    for (const e of m.evs.values()) {
+      if (state.hidden.has(e.cal) || !calOf(e.cal)) continue;
+      const k = [ttl(e), e.start.date || +new Date(e.start.dateTime), e.end.date || +new Date(e.end.dateTime)].join('|');
+      const g = groups.get(k);
+      if (g) { g.n++; if (canWrite(calOf(e.cal)) && !canWrite(calOf(g.e.cal))) g.e = e; } else groups.set(k, { e, n: 1 });
+    }
+    m.idx = new Map();
+    for (const g of groups.values()) {
+      g.all = isAll(g.e); g.s = evStart(g.e); g.f = evEnd(g.e);
+      const end = Math.max(+g.f, +g.s + 1);
+      g.days = 0;
+      for (let d = sod(g.s); +d < end && g.days < 400; d = addDays(d, 1)) {
+        const k = ymd(d); g.days++;
+        if (!m.idx.has(k)) m.idx.set(k, []);
+        m.idx.get(k).push(g);
+      }
+    }
+    for (const l of m.idx.values()) l.sort(cmp);
+  }
+  const cmp = (a, b) => (b.days > 1) - (a.days > 1) || b.all - a.all || a.s - b.s || ttl(a.e).localeCompare(ttl(b.e));
+
+  function saveCache() {
+    try { localStorage.mcache = JSON.stringify({ from: +m.from, to: +m.to, evs: [...m.evs.values()] }); } catch { localStorage.removeItem('mcache'); }
+  }
+  function readCache() {
+    try {
+      const c = JSON.parse(localStorage.mcache || 'null');
+      state.cals = JSON.parse(localStorage.calcache || '[]');
+      if (c) { m.evs = new Map(c.evs.map(e => [key(e), e])); m.from = new Date(c.from); m.to = new Date(c.to); }
+    } catch { /* caché dañada: se vuelve a descargar */ }
+  }
+
+  async function fetchCal(c, from, to, extra = '', cap = 2500) {
+    const out = []; let page = '';
+    do {
+      const r = await api(`${calPath(c.id)}?singleEvents=true&orderBy=startTime&maxResults=${cap}&timeMin=${encodeURIComponent(from.toISOString())}&timeMax=${encodeURIComponent(to.toISOString())}${extra}${page}`);
+      out.push(...(r.items || []));
+      page = r.nextPageToken && cap === 2500 ? '&pageToken=' + encodeURIComponent(r.nextPageToken) : '';
+    } while (page);
+    return out.filter(e => e.status !== 'cancelled' && e.start).map(e => slim(e, c.id));
+  }
+
+  let seq = 0;
+  async function sync(force) {
+    const a = addM(m.view, -2), b = addM(m.view, 3);
+    if (!force && m.last && m.from <= a && m.to >= b) return;
+    const id = ++seq, from = addM(m.view, -3), to = addM(m.view, 4);
+    try {
+      if (force || !m.last) {
+        const r = await api('/users/me/calendarList');
+        state.cals = r.items.filter(c => !c.deleted);
+        if (!state.demo) {
+          localStorage.calcache = JSON.stringify(state.cals);
+          const pr = state.cals.find(c => c.primary); if (pr) localStorage.hint = pr.id;
+        }
+      }
+      const got = (await Promise.all(state.cals.map(c => fetchCal(c, from, to)))).flat();
+      if (id !== seq) return;
+      const joins = m.from && from <= m.to && to >= m.from;
+      if (!joins) m.evs.clear();
+      for (const [k, e] of m.evs) if (evStart(e) < to && evEnd(e) > from) m.evs.delete(k);
+      for (const e of got) m.evs.set(key(e), e);
+      m.from = joins ? new Date(Math.min(m.from, from)) : from;
+      m.to = joins ? new Date(Math.max(m.to, to)) : to;
+      m.last = Date.now();
+      q('.auth').hidden = true;
+      if (!state.demo) saveCache();
+      refresh();
+    } catch (e) {
+      if (id !== seq) return;
+      if (e.auth) q('.auth').hidden = false;
+      else toast(navigator.onLine ? 'No se pudo sincronizar: ' + e.message : 'Sin conexión: ves los últimos datos guardados');
+    }
+  }
+  // Redibuja sin cortar un gesto o una animación en marcha
+  function refresh() {
+    reindex();
+    if (m.fin || g.mode) { m.dirty = true; return; }
+    m.dirty = false; draw();
+  }
+  // Se llama dentro de un toque del usuario: así Google puede renovar el permiso
+  async function ensureAuth() {
+    if (state.demo || Date.now() < state.tokenExp) return;
+    await refreshToken();
+    q('.auth').hidden = true;
+  }
+
+  /* ---------- mes ---------- */
+  const lead = v => (v.getDay() + 6) % 7;
+  const rowsOf = v => Math.ceil((lead(v) + new Date(v.getFullYear(), v.getMonth() + 1, 0).getDate()) / 7);
+  const rowOf = (v, d) => Math.floor((lead(v) + Math.round((sod(d) - v) / 864e5)) / 7);
+
+  function gridHTML(v) {
+    const s = addDays(v, -lead(v)), rows = rowsOf(v), today = ymd(new Date()), sel = ymd(m.sel);
+    let h = '<div class="grid">';
+    for (let r = 0; r < rows; r++) {
+      const days = [...Array(7)].map((_, i) => addDays(s, r * 7 + i));
+      const lists = days.map(d => m.idx.get(ymd(d)) || []);
+      const span = new Map();
+      lists.forEach((l, i) => l.forEach(x => { const o = span.get(x); if (o) o[1] = i; else span.set(x, [i, i]); }));
+      const used = days.map(() => []), join = [], top = [];
+      let bars = '';
+      for (const [x, [a, b]] of [...span].sort((p, n) => cmp(p[0], n[0]))) {
+        let l = 0;
+        while (l < LANES && used.slice(a, b + 1).some(u => u[l])) l++;
+        if (l >= LANES) continue;
+        const c = evColor(x.e);
+        for (let i = a; i <= b; i++) { used[i][l] = 1; if (l === 0) { top[i] = c; if (i < b) join[i] = 1; } }
+        const dim = days[a].getMonth() !== v.getMonth() && days[b].getMonth() !== v.getMonth();
+        bars += `<i class="${dim ? 'o' : ''}" style="--c:${c};--a:${a};--n:${b - a + 1};--l:${l}"></i>`;
+      }
+      h += '<div class="row">' + days.map((d, i) => {
+        const k = ymd(d);
+        return `<div class="c${d.getMonth() !== v.getMonth() ? ' o' : ''}${k === today ? ' t' : ''}${k === sel ? ' s' : ''}${join[i] ? ' jr' : ''}${join[i - 1] ? ' jl' : ''}" data-d="${k}"${top[i] ? ` style="--c:${top[i]}"` : ''}><b>${d.getDate()}</b></div>`;
+      }).join('') + bars + '</div>';
+    }
+    return h + '</div>';
+  }
+
+  // Páginas laterales: mes anterior/siguiente, o semana anterior/siguiente si está recogido
+  function sideView(dir) {
+    if (m.p === 1) { const d = addDays(m.sel, 7 * dir); return [first(d), rowOf(first(d), d)]; }
+    return [addM(m.view, dir), 0];
+  }
+  function drawSides() {
+    const pg = document.querySelectorAll('#m .page');
+    [[0, -1], [2, 1]].forEach(([i, dir]) => {
+      const [v, r] = sideView(dir);
+      pg[i].innerHTML = gridHTML(v);
+      pg[i].firstChild.style.transform = m.p === 1 ? `translate3d(0,${-r * m.H}px,0)` : '';
+    });
+  }
+  function draw() {
+    m.rows = rowsOf(m.view);
+    const y = m.view.getFullYear();
+    q('h1').textContent = mon(m.view) + (y === new Date().getFullYear() ? '' : ' ' + y);
+    q('#mToday span').textContent = new Date().getDate();
+    document.querySelectorAll('#m .page')[1].innerHTML = gridHTML(m.view);
+    drawSides(); drawDay(); setP(m.p);
+  }
+  function drawDay() {
+    const d = m.sel, l = m.idx.get(ymd(d)) || [];
+    q('.dh').innerHTML = `<b>${d.getDate()}</b><span>${wd(d)}</span>`;
+    const inDay = x => x.all || (x.days > 2 && ymd(x.s) !== ymd(d) && ymd(x.f) !== ymd(d));
+    const cards = l.filter(inDay), timed = l.filter(x => !inDay(x)).sort((a, b) => a.s - b.s);
+    const badge = x => x.n > 1 ? `<em>${x.n}</em>` : '';
+    const at = x => x.days > 1 ? `${x.s.getDate()} ${monS(x.s)} ${h12s(x.s)} - ${x.f.getDate()} ${monS(x.f)} ${h12s(x.f)}` : `${h12s(x.s)} - ${h12s(x.f)}`;
+    const attrs = x => `data-k="${esc(key(x.e))}" style="--c:${evColor(x.e)}"`;
+    q('.list').innerHTML =
+      cards.map(x => `<button class="card" ${attrs(x)}><span class="gl">${calGlyph}</span><span class="tx"><strong>${esc(ttl(x.e))}</strong><small>Todo el día</small></span>${badge(x)}</button>`).join('') +
+      timed.map(x => `<button class="ev" ${attrs(x)}><time>${ymd(x.s) === ymd(d) ? h12(x.s) : '…'}</time><u></u><span class="tx"><strong>${esc(ttl(x.e))}</strong><small>${at(x)}${x.e.location ? ' · ' + esc(x.e.location) : ''}</small></span>${badge(x)}</button>`).join('') ||
+      '<p class="none">No hay eventos</p>';
+    q('.list').scrollTop = 0;
+    q('#mQuick').placeholder = `Añadir el ${d.getDate()} ${monS(d)}`;
+    q('.pill').style.setProperty('--c', l[0] ? evColor(l[0].e) : '#039be5');
+  }
+
+  // p = 0 mes completo, p = 1 recogido en la semana elegida. Solo usa transform.
+  function setP(p, anim) {
+    m.p = p;
+    const st = q('.stage'), grid = document.querySelectorAll('#m .page')[1].firstChild;
+    st.classList.toggle('an', !!anim);
+    grid.style.transform = `translate3d(0,${-rowOf(m.view, m.sel) * m.H * p}px,0)`;
+    q('.day').style.transform = `translate3d(0,${m.H * (m.rows - (m.rows - 1) * p)}px,0)`;
+    q('.list').classList.toggle('sc', p === 1);
+    if (p === 0) q('.list').scrollTop = 0;
+  }
+  function select(d) {
+    if (m.p === 0 && first(d) - m.view) { slide(d < m.view ? -1 : 1, d); return; }
+    m.sel = d;
+    if (first(d) - m.view) { m.view = first(d); draw(); sync(); return; }
+    const pg = document.querySelectorAll('#m .page')[1];
+    pg.querySelector('.s')?.classList.remove('s');
+    pg.querySelector(`[data-d="${ymd(d)}"]`)?.classList.add('s');
+    drawDay(); setP(m.p);
+    if (m.p === 1) drawSides();
+  }
+  function go(d) { m.fin?.(); m.sel = sod(d); m.view = first(d); draw(); sync(); }
+
+  function after(ms, fn) {
+    const t = setTimeout(() => m.fin?.(), ms);
+    m.fin = () => { clearTimeout(t); m.fin = null; fn(); if (m.dirty) { m.dirty = false; draw(); } };
+  }
+  function slide(dir, target) {
+    const pager = q('.pager');
+    let sel;
+    if (m.p === 1) sel = addDays(m.sel, 7 * dir);
+    else {
+      const v = addM(m.view, dir), now = new Date();
+      sel = target || (+first(now) === +v ? sod(now) : v);
+      q('.stage').classList.add('an');
+      q('.day').style.transform = `translate3d(0,${m.H * rowsOf(v)}px,0)`;
+    }
+    pager.classList.add('an');
+    pager.style.transform = `translate3d(${-100 * dir}%,0,0)`;
+    after(300, () => {
+      pager.classList.remove('an'); pager.style.transform = '';
+      m.sel = sel; m.view = first(sel); draw(); sync();
+    });
+  }
+  function slideDay(dir) {
+    const el = q('.din');
+    el.classList.add('an'); el.style.transform = `translate3d(${-100 * dir}%,0,0)`;
+    after(170, () => {
+      el.classList.remove('an'); el.style.transform = `translate3d(${60 * dir}%,0,0)`; el.style.opacity = 0;
+      select(addDays(m.sel, dir));
+      el.offsetWidth;
+      el.classList.add('an'); el.style.transform = ''; el.style.opacity = '';
+    });
+  }
+
+  /* ---------- gestos ---------- */
+  const g = { mode: null };
+  function bindTouch() {
+    const st = q('.stage');
+    st.addEventListener('touchstart', e => {
+      if (e.touches.length > 1) return;
+      m.fin?.();
+      const t = e.touches[0];
+      Object.assign(g, { mode: null, off: false, x: t.clientX, y: t.clientY, p0: m.p, day: !!e.target.closest('.day'), tr: [[e.timeStamp, t.clientX, t.clientY]] });
+    }, { passive: true });
+    st.addEventListener('touchmove', e => {
+      if (g.off || e.touches.length > 1) return;
+      const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+      if (!g.mode) {
+        if (Math.hypot(dx, dy) < 6) return;
+        if (Math.abs(dx) > Math.abs(dy)) { g.mode = g.day ? 'd' : 'x'; q('.pager').classList.remove('an'); q('.din').classList.remove('an'); }
+        else if (g.day && m.p === 1 && !(q('.list').scrollTop <= 0 && dy > 0)) { g.off = true; return; }
+        else { g.mode = 'y'; g.y = t.clientY; return e.cancelable && e.preventDefault(); }
+      }
+      if (e.cancelable) e.preventDefault();
+      g.tr.push([e.timeStamp, t.clientX, t.clientY]); if (g.tr.length > 6) g.tr.shift();
+      if (g.mode === 'x') q('.pager').style.transform = `translate3d(${dx}px,0,0)`;
+      else if (g.mode === 'd') q('.din').style.transform = `translate3d(${dx}px,0,0)`;
+      else setP(Math.min(1, Math.max(0, g.p0 - (t.clientY - g.y) / (m.H * (m.rows - 1)))));
+    }, { passive: false });
+    const end = () => {
+      const mode = g.mode; g.mode = null;
+      if (!mode) return;
+      const a = g.tr[0], b = g.tr[g.tr.length - 1], dt = Math.max(1, b[0] - a[0]);
+      const vx = (b[1] - a[1]) / dt, vy = (b[2] - a[2]) / dt, dx = b[1] - g.x;
+      if (mode === 'y') {
+        const to = Math.abs(vy) > .25 ? (vy < 0 ? 1 : 0) : (m.p > .5 ? 1 : 0);
+        setP(to, true); drawSides();
+      } else {
+        const go = (Math.abs(vx) > .3 && vx * dx > 0) || Math.abs(dx) > innerWidth * .35;
+        if (go) (mode === 'x' ? slide : slideDay)(dx < 0 ? 1 : -1);
+        else { const el = q(mode === 'x' ? '.pager' : '.din'); el.classList.add('an'); el.style.transform = ''; }
+      }
+      if (m.dirty) after(330, () => { m.dirty = false; draw(); });
+    };
+    st.addEventListener('touchend', end); st.addEventListener('touchcancel', end);
+  }
+
+  /* ---------- pantallas superpuestas (el botón Atrás del móvil las cierra) ---------- */
+  const stack = [];
+  function openOv(el, onClose) {
+    stack.push({ el, onClose }); history.pushState({ ov: stack.length }, '');
+    clearTimeout(el._t); el.hidden = false; el.offsetWidth; el.classList.add('in');
+  }
+  function closeOv() {
+    if (!stack.length) return Promise.resolve();
+    return new Promise(r => { stack[stack.length - 1].done = r; history.back(); });
+  }
+  function onPop() {
+    const o = stack.pop(); if (!o) return;
+    document.activeElement?.blur();
+    o.el.classList.remove('in'); o.el._t = setTimeout(() => { o.el.hidden = true; }, 260);
+    o.onClose?.(); o.done?.();
+  }
+  function ask(title, opts) {
+    return new Promise(res => {
+      let v = null;
+      q('#mAsk .box').innerHTML = `<p>${esc(title)}</p>` + opts.map(([k, t, red]) => `<button type="button" data-v="${k}" class="${red ? 'red' : ''}">${esc(t)}</button>`).join('') + '<button type="button">Cancelar</button>';
+      q('#mAsk').onclick = async e => {
+        if (!e.target.closest('button,.scrim')) return;
+        v = e.target.dataset.v || null; await closeOv(); res(v);
+      };
+      openOv(q('#mAsk'), () => setTimeout(() => res(v)));
+    });
+  }
+
+  /* ---------- menú lateral ---------- */
+  function openDrawer() {
+    q('#mDrawer nav').innerHTML = `<h2>Calendarios</h2>` + state.cals.map(c => `<label style="--c:${calColor(c)}"><input type="checkbox" data-id="${esc(c.id)}" ${state.hidden.has(c.id) ? '' : 'checked'}><span>${esc(c.summaryOverride || c.summary)}</span></label>`).join('') +
+      '<hr><button data-a="sync">Sincronizar ahora</button><button data-a="out">Cerrar sesión</button>';
+    openOv(q('#mDrawer'));
+  }
+
+  /* ---------- búsqueda ---------- */
+  let ft, fseq = 0;
+  function openSearch() {
+    q('#mFind .fr').innerHTML = ''; q('#mFind input').value = '';
+    openOv(q('#mFind'), () => { fseq++; }); q('#mFind input').focus();
+  }
+  async function find(text) {
+    const id = ++fseq;
+    if (text.length < 2) { q('#mFind .fr').innerHTML = ''; return; }
+    try {
+      const from = addDays(sod(new Date()), -30), to = addDays(from, 395);
+      const r = (await Promise.all(state.cals.filter(c => !state.hidden.has(c.id)).map(c => fetchCal(c, from, to, '&q=' + encodeURIComponent(text), 40)))).flat().sort((a, b) => evStart(a) - evStart(b));
+      if (id !== fseq) return;
+      q('#mFind .fr').innerHTML = r.map(e => { const s = evStart(e); return `<button class="ev" data-day="${ymd(s)}" style="--c:${evColor(e)}"><time>${s.getDate()} ${monS(s)}</time><u></u><span class="tx"><strong>${esc(ttl(e))}</strong><small>${isAll(e) ? 'Todo el día' : h12s(s)}${s.getFullYear() !== new Date().getFullYear() ? ' · ' + s.getFullYear() : ''}</small></span></button>`; }).join('') || '<p class="none">Sin resultados</p>';
+    } catch (e) { if (id === fseq) q('#mFind .fr').innerHTML = `<p class="none">${e.auth ? 'Vuelve a conectar con Google para buscar' : 'No se pudo buscar'}</p>`; }
+  }
+
+  /* ---------- formulario ---------- */
+  const REM = [['none', 'Sin aviso'], ['0', 'A la hora del evento'], ['10', '10 minutos antes'], ['30', '30 minutos antes'], ['60', '1 hora antes'], ['1440', '1 día antes'], ['default', 'Aviso predeterminado']];
+  const REP = [['', 'No repetir'], ['DAILY', 'Cada día'], ['WEEKLY', 'Cada semana'], ['MONTHLY', 'Cada mes'], ['YEARLY', 'Cada año']];
+  const f = {};
+  const fq = s => q('#mForm ' + s);
+  const opts = (l, v) => l.map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
+
+  function openForm(e, title = '') {
+    f.e = e; f.ro = !!e && !canWrite(calOf(e.cal)); f.color = e?.colorId || '';
+    if (e) { f.all = isAll(e); f.s = evStart(e); f.f = f.all ? addDays(evEnd(e), -1) : evEnd(e); }
+    else {
+      const n = new Date(); f.all = false; f.s = new Date(m.sel);
+      f.s.setHours(ymd(n) === ymd(m.sel) ? Math.min(23, n.getHours() + 1) : 8); f.f = new Date(+f.s + 36e5);
+    }
+    const r = e?.reminders;
+    const rem = !e ? '10' : !r || r.useDefault ? 'default' : r.overrides?.length ? String(r.overrides[0].minutes) : 'none';
+    const remL = REM.some(x => x[0] === rem) ? REM : [...REM, [rem, rem + ' minutos antes']];
+    const cals = e ? [calOf(e.cal)] : state.cals.filter(canWrite);
+    f.rem = rem;
+    fq('').innerHTML = `<form autocomplete="off"><fieldset class="sheet" ${f.ro ? 'disabled' : ''}>
+      <div class="r tt"><input name="t" placeholder="Título" value="${esc(e?.summary || title)}" enterkeyhint="done"><button type="button" class="dot" aria-label="Color"></button></div>
+      <div class="sw" hidden>${Object.entries({ '': '', ...EVC }).map(([k, c]) => `<button type="button" data-c="${k}" style="--c:${c || 'var(--cc)'}" aria-label="Color ${k || 'del calendario'}"></button>`).join('')}</div>
+      <label class="r nb">${I.clock}<span>Todo el día</span><input type="checkbox" role="switch" name="all" ${f.all ? 'checked' : ''}></label>
+      <div class="when">${['s', 'f'].map(k => `<div><label><span data-l="${k}d"></span><input type="date" name="${k}d" aria-label="Fecha de ${k === 's' ? 'inicio' : 'fin'}"></label><label class="hr"><span data-l="${k}t"></span><input type="time" name="${k}t" aria-label="Hora de ${k === 's' ? 'inicio' : 'fin'}"></label></div>`).join('<i>→</i>')}</div>
+      <label class="r">${I.pin}<input name="loc" placeholder="Ubicación" value="${esc(e?.location || '')}"></label>
+      <label class="r">${I.cal}<select name="cal" ${e ? 'disabled' : ''}>${opts(cals.map(c => [c.id, c.summaryOverride || c.summary]), e?.cal || cals.find(c => c.primary)?.id)}</select></label>
+      <label class="r">${I.bell}<select name="rem">${opts(remL, rem)}</select></label>
+      ${e ? (e.recurringEventId ? `<div class="r">${I.rep}<span>Evento que se repite</span></div>` : '') : `<label class="r">${I.rep}<select name="rep">${opts(REP, '')}</select></label>`}
+      <label class="r">${I.note}<textarea name="desc" placeholder="Notas" rows="1">${esc(e?.description || '')}</textarea></label>
+      ${e?.hangoutLink ? `<a class="r" href="${esc(e.hangoutLink)}" target="_blank" rel="noopener">${I.cam}<span>Unirse a la videoconferencia</span></a>` : f.ro ? '' : `<label class="r">${I.cam}<span>Videoconferencia</span><input type="checkbox" role="switch" name="meet"></label>`}
+      ${e && !f.ro ? `<button type="button" class="r red" data-del>${I.del}<span>Eliminar</span></button>` : ''}
+    </fieldset><div class="bar"><button type="button" data-x>${f.ro ? 'Cerrar' : 'Cancelar'}</button>${f.ro ? '' : '<i></i><button type="submit">Guardar</button>'}</div></form>`;
+    paint(); openOv(q('#mForm'));
+    if (!e && !title) fq('[name=t]').focus();
+  }
+  function paint() {
+    const v = n => fq(`[name=${n}]`), cc = calColor(calOf(v('cal').value));
+    fq('').style.setProperty('--cc', cc);
+    fq('.dot').style.setProperty('--c', EVC[f.color] || cc);
+    fq('.when').classList.toggle('all', f.all);
+    for (const k of ['s', 'f']) {
+      const d = f[k];
+      v(k + 'd').value = ymd(d); v(k + 't').value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      fq(`[data-l=${k}d]`).textContent = `${wd(d).toLowerCase()}, ${d.getDate()} ${monS(d)}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
+      fq(`[data-l=${k}t]`).textContent = h12s(d);
+    }
+    fq('.when').classList.toggle('bad', f.all ? f.f < f.s : f.f <= f.s);
+  }
+  function formChange(e) {
+    const n = e.target.name, val = e.target.value;
+    if (n === 'all') { f.all = e.target.checked; if (!f.all && f.f <= f.s) f.f = new Date(+f.s + 36e5); }
+    else if (/^[sf][dt]$/.test(n) && val) {
+      const k = n[0], d = new Date(f[k]), old = +f.s;
+      if (n[1] === 'd') { const [y, mo, da] = val.split('-'); d.setFullYear(+y, mo - 1, +da); }
+      else { const [h, mi] = val.split(':'); d.setHours(+h, +mi, 0, 0); }
+      f[k] = d;
+      if (k === 's') f.f = new Date(+f.f + (d - old)); // mantiene la duración
+    }
+    paint();
+  }
+  const times = (all, s, e, patch) => {
+    const x = patch ? { date: null } : {}, y = patch ? { dateTime: null, timeZone: null } : {};
+    return all ? { start: { ...y, date: ymd(s) }, end: { ...y, date: ymd(addDays(e, 1)) } }
+      : { start: { ...x, dateTime: s.toISOString(), timeZone: TZ }, end: { ...x, dateTime: e.toISOString(), timeZone: TZ } };
+  };
+  const remBody = v => v === 'default' ? { useDefault: true } : { useDefault: false, overrides: v === 'none' ? [] : [{ method: 'popup', minutes: +v }] };
+  const evUrl = (cal, id) => `${calPath(cal)}/${encodeURIComponent(id)}`;
+
+  async function save(ev) {
+    ev.preventDefault();
+    if (f.busy) return;
+    if (f.all ? f.f < f.s : f.f <= f.s) { toast('El fin debe ser posterior al inicio'); return; }
+    f.busy = true; fq('[type=submit]').textContent = 'Guardando…';
+    try {
+      await ensureAuth();
+      const v = n => fq(`[name=${n}]`), e = f.e;
+      const body = { summary: v('t').value.trim(), location: v('loc').value.trim(), description: v('desc').value };
+      if (!e || v('rem').value !== f.rem) body.reminders = remBody(v('rem').value);
+      if (f.color !== (e?.colorId || '')) body.colorId = f.color || null;
+      let qs = '';
+      if (v('meet')?.checked) { qs = '?conferenceDataVersion=1'; body.conferenceData = { createRequest: { requestId: 'r' + Date.now(), conferenceSolutionKey: { type: 'hangoutsMeet' } } }; }
+      let out, cal = v('cal').value, again = false;
+      if (!e) {
+        Object.assign(body, times(f.all, f.s, f.f));
+        if (v('rep').value) { body.recurrence = ['RRULE:FREQ=' + v('rep').value]; again = true; }
+        out = await api(calPath(cal) + qs, { method: 'POST', body: JSON.stringify(body) });
+      } else {
+        cal = e.cal;
+        let scope = 'one';
+        const sameDay = f.all === isAll(e) && ymd(f.s) === ymd(evStart(e));
+        if (e.recurringEventId && sameDay) {
+          scope = await ask('Este evento se repite', [['one', 'Guardar solo este'], ['all', 'Guardar todos los de la serie']]);
+          if (!scope) return;
+        }
+        if (scope === 'all') {
+          const ma = await api(evUrl(cal, e.recurringEventId)), oldEnd = f.all ? addDays(evEnd(e), -1) : evEnd(e);
+          const s = new Date(+evStart(ma) + (f.s - evStart(e))), me = f.all ? addDays(evEnd(ma), -1) : evEnd(ma);
+          if (+f.s !== +evStart(e) || +f.f !== +oldEnd) Object.assign(body, times(f.all, s, new Date(+me + (f.f - oldEnd)), true));
+          await api(evUrl(cal, e.recurringEventId) + qs, { method: 'PATCH', body: JSON.stringify(body) }); again = true;
+        } else out = await api(evUrl(cal, e.id) + qs, { method: 'PATCH', body: JSON.stringify({ ...body, ...times(f.all, f.s, f.f, true) }) });
+      }
+      const day = sod(f.s);
+      await closeOv();
+      if (out && !again) put(out, cal);
+      if (ymd(day) !== ymd(m.sel)) go(day);
+      toast('Guardado'); sync(true);
+    } catch (err) { toast('No se pudo guardar: ' + err.message); }
+    finally { f.busy = false; const b = fq('[type=submit]'); if (b) b.textContent = 'Guardar'; }
+  }
+  function put(e, cal) { const s = slim(e, cal); m.evs.set(key(s), s); refresh(); }
+
+  async function del() {
+    const e = f.e;
+    const c = await ask(`¿Eliminar «${ttl(e)}»?`, e.recurringEventId ? [['one', 'Eliminar solo este', 1], ['all', 'Eliminar toda la serie', 1]] : [['one', 'Eliminar', 1]]);
+    if (!c) return;
+    try {
+      await ensureAuth();
+      await api(evUrl(e.cal, c === 'all' ? e.recurringEventId : e.id), { method: 'DELETE' });
+      for (const [k, x] of m.evs) if (x.cal === e.cal && (x.id === e.id || (c === 'all' && x.recurringEventId === e.recurringEventId))) m.evs.delete(k);
+      await closeOv(); refresh(); toast('Eliminado'); sync(true);
+    } catch (err) { toast('No se pudo eliminar: ' + err.message); }
+  }
+
+  /* ---------- añadir rápido: "Médico 16:30" ---------- */
+  function parseQuick(t) {
+    const r = /(?:^|\s)(?:a\s+las?\s+)?(\d{1,2})[:.](\d{2})(?=\s|$)|(?:^|\s)(?:a\s+las?\s+)?(\d{1,2})\s?h(?=\s|$)|(?:^|\s)a\s+las?\s+(\d{1,2})(?=\s|$)/i.exec(t);
+    const h = r && +(r[1] ?? r[3] ?? r[4]), mi = r && +(r[2] || 0);
+    if (!r || h > 23 || mi > 59) return { title: t };
+    return { title: (t.slice(0, r.index) + ' ' + t.slice(r.index + r[0].length)).replace(/\s+/g, ' ').trim() || t, h, mi };
+  }
+  async function quick(e) {
+    e.preventDefault();
+    const inp = q('#mQuick'), text = inp.value.trim();
+    if (!text) { inp.blur(); openForm(null); return; }
+    if (quick.busy) return;
+    quick.busy = true;
+    const x = parseQuick(text), s = new Date(m.sel), cal = (state.cals.find(c => c.primary) || state.cals.find(canWrite))?.id;
+    if (x.h != null) s.setHours(x.h, x.mi);
+    try {
+      await ensureAuth();
+      const body = { summary: x.title, ...times(x.h == null, s, x.h == null ? s : new Date(+s + 36e5)) };
+      const out = await api(calPath(cal), { method: 'POST', body: JSON.stringify(body) });
+      inp.value = ''; inp.blur(); pillIcon(); put(out, cal);
+      toast(x.h == null ? 'Añadido, todo el día' : `Añadido a las ${h12s(s)}`); sync(true);
+    } catch (err) { toast('No se pudo añadir: ' + err.message); }
+    finally { quick.busy = false; }
+  }
+  const pillIcon = () => { q('.pill button').innerHTML = q('#mQuick').value.trim() ? I.ok : I.plus; };
+
+  /* ---------- conexión de botones ---------- */
+  function bindUI() {
+    bindTouch();
+    addEventListener('popstate', onPop);
+    addEventListener('resize', measure);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !m.on) return;
+      if (q('#mToday span').textContent !== String(new Date().getDate())) refresh();
+      if (Date.now() - m.last > 60000) sync(true);
+    });
+    q('.pager').onclick = e => { const c = e.target.closest('[data-d]'); if (c) { m.fin?.(); select(new Date(c.dataset.d + 'T00:00:00')); } };
+    q('.list').onclick = e => { const b = e.target.closest('[data-k]'); const x = b && m.evs.get(b.dataset.k); if (x) openForm(x); };
+    q('#mToday').onclick = () => go(new Date());
+    q('#mMenu').onclick = openDrawer; q('#mSearch').onclick = openSearch;
+    q('.pill').onsubmit = quick; q('#mQuick').oninput = pillIcon;
+    q('.auth').onclick = () => ensureAuth().then(() => sync(true)).catch(() => toast('No se pudo conectar. Prueba otra vez.'));
+    q('#mDrawer .scrim').onclick = closeOv;
+    q('#mDrawer').onchange = e => {
+      const id = e.target.dataset.id;
+      e.target.checked ? state.hidden.delete(id) : state.hidden.add(id);
+      localStorage.hiddenCals = JSON.stringify([...state.hidden]); refresh();
+    };
+    q('#mDrawer nav').addEventListener('click', async e => {
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'sync') { const p = ensureAuth(); await closeOv(); p.then(() => sync(true)).catch(() => toast('No se pudo conectar')); }
+      else {
+        if (state.token && window.google?.accounts) google.accounts.oauth2.revoke(state.token, () => { });
+        for (const k of ['signedIn', 'tok', 'mcache', 'calcache', 'evcache', 'hint']) localStorage.removeItem(k);
+        location.replace(location.pathname);
+      }
+    });
+    q('#mFind .fh button').onclick = closeOv;
+    q('#mFind input').oninput = e => { clearTimeout(ft); ft = setTimeout(() => find(e.target.value.trim()), 300); };
+    q('#mFind .fr').onclick = async e => { const b = e.target.closest('[data-day]'); if (b) { await closeOv(); go(new Date(b.dataset.day + 'T00:00:00')); } };
+    const fo = q('#mForm');
+    fo.addEventListener('submit', save); fo.addEventListener('change', formChange);
+    fo.addEventListener('click', e => {
+      const t = e.target;
+      if (t.closest('[data-x]')) closeOv();
+      else if (t.closest('[data-del]')) del();
+      else if (t.closest('.dot')) fq('.sw').hidden = !fq('.sw').hidden;
+      else if (t.closest('[data-c]')) { f.color = t.closest('[data-c]').dataset.c; fq('.sw').hidden = true; paint(); }
+      else if (/^(date|time)$/.test(t.type)) { try { t.showPicker(); } catch { /* lo abre el sistema */ } }
+    });
+  }
+
+  function measure() {
+    const st = q('.stage'), w = st.clientWidth; if (!w) return;
+    const ch = Math.round((w - 22 - 6 * GAP) / 7 * 1.02);
+    m.H = ch + GAP;
+    document.querySelector('#m').style.setProperty('--ch', ch + 'px');
+    q('.day').style.height = Math.max(120, st.clientHeight - m.H) + 'px';
+    if (q('.grid') && !m.fin && !g.mode) { drawSides(); setP(m.p); }
+  }
+
+  function start() {
+    document.body.classList.add('m');
+    document.querySelector('#m').hidden = false;
+    document.querySelector('meta[name=theme-color]').content = '#000000';
+    if (!m.on) { build(); m.on = true; }
+    m.sel = sod(new Date()); m.view = first(m.sel); m.last = 0;
+    if (!state.demo) readCache();
+    measure(); reindex(); draw(); sync(true);
+  }
+  return { start, get on() { return m.on; }, parseQuick };
+})();
