@@ -135,3 +135,59 @@ body.m #toast{bottom:calc(84px + env(safe-area-inset-bottom));border-radius:20px
 #mForm .bar i{width:1px;height:15px;background:#5a5a5d}
 #m [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){#m *{transition-duration:.01s!important}}
+
+/* recordatorios */
+html:has(body.m){background:#000}
+#mForm .rem{border-bottom:1px solid #353538}
+#mForm .rem .r{border:0}
+#mForm .rem .r>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mForm .rem .off>span{color:#8b8b8e}
+#mForm .rem .r>svg:last-child{color:#8b8b8e;transition:transform .28s var(--ease)}
+#mForm .rem.open .r>svg:last-child{transform:rotate(180deg)}
+#mForm .rem.open .r>span{white-space:normal}
+#mForm .fold{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .3s var(--ease),opacity .22s,visibility .3s}
+#mForm .open .fold{grid-template-rows:1fr;opacity:1;visibility:visible}
+#mForm .fold>div{overflow:hidden;min-height:0}
+#mForm .chips{display:flex;flex-wrap:wrap;gap:8px;padding:4px 3px 10px}
+#mForm .chips button{display:flex;align-items:center;gap:6px;height:40px;padding:0 15px;border-radius:20px;background:#29292c;border:1px solid transparent;font-size:14.500px;transition:background .18s,border-color .18s,color .18s,transform .12s}
+#mForm .chips button:active,#mRem .add:active,#mForm .cust:active{transform:scale(.96)}
+#mForm .chips .on{background:#0d3450;border-color:#1a8fd8;color:#d3ecfd;font-weight:600}
+#mForm .chips svg{width:13px;height:13px;opacity:.75}
+#mForm .cust{display:flex;align-items:center;justify-content:center;gap:9px;width:calc(100% - 6px);height:46px;margin:0 3px 14px;border-radius:15px;background:#222225;font-weight:600;font-size:15px;transition:transform .12s}
+#mForm .cust svg{width:16px;height:16px;color:#53b4ef}
+#m .new{animation:mpop .3s var(--ease)}
+@keyframes mpop{from{opacity:0;transform:scale(.8)}}
+#mRem.ask .rbox{padding:10px 14px 16px;border-radius:28px;transition:transform .34s cubic-bezier(.2,1.150,.4,1)}
+#mRem .rh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#mRem .rh b{font-size:16px}
+#mRem .rh button{width:42px;height:42px;display:grid;place-items:center;border-radius:50%}
+#mRem .rh svg{width:19px;height:19px}
+#mRem .rh .tick{background:#1a8fd8;color:#fff}
+#mRem .wheels{position:relative;display:grid;grid-template-columns:1fr 1fr;height:132px;margin-bottom:12px}
+#mRem .wheels::before{content:"";position:absolute;left:0;right:0;top:44px;height:44px;border-radius:14px;background:#343438}
+#mRem .wheel{position:relative;height:132px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;padding:44px 0;scrollbar-width:none;
+  -webkit-mask:linear-gradient(transparent,#000 40%,#000 60%,transparent);mask:linear-gradient(transparent,#000 40%,#000 60%,transparent)}
+#mRem .wheel::-webkit-scrollbar{display:none}
+#mRem .wheel div{height:44px;line-height:44px;text-align:center;scroll-snap-align:center;font-size:18px;color:#8b8b8e;transform:scale(.88);transition:transform .16s,color .16s}
+#mRem .wheel .cur{color:#fff;font-weight:700;transform:scale(1.100)}
+#mRem .rbox .add{height:50px;border-radius:25px;background:#1a8fd8;color:#fff;font-size:16px;transition:transform .12s,background .2s,color .2s}
+#mRem .rbox .add:disabled{background:#343438;color:#96969a}
+#mRem .added{max-height:32vh;overflow:auto;margin-top:8px}
+#mRem .added div{display:flex;align-items:center;gap:13px;padding:0 0 0 10px;min-height:46px}
+#mRem .added div+div{border-top:1px solid #353538}
+#mRem .added div>svg{color:#53b4ef}
+#mRem .added span{flex:1;font-size:15.500px}
+#mRem .added button{width:44px;height:44px;display:grid;place-items:center;color:#a5a5a8}
+#mRem .added button svg{width:15px;height:15px}
+#mRem .added p{margin:6px 10px;font-size:13px;font-weight:400;color:#a5a5a8}
+/* sugerencias */
+#mForm .tt{position:relative}
+#mForm .sug{position:absolute;z-index:4;top:calc(100% - 8px);left:-10px;right:34px;max-height:218px;overflow:auto;background:#28282a;border-radius:22px;padding:8px 0;box-shadow:0 10px 34px rgba(0,0,0,.6);transform-origin:20% 0;animation:mdrop .2s var(--ease)}
+@keyframes mdrop{from{opacity:0;transform:scale(.94) translateY(-8px)}}
+#mForm .sug button{display:flex;gap:10px;width:100%;padding:10px 24px;text-align:left}
+#mForm .sug u{width:4px;border-radius:2px;background:var(--c);flex:none}
+#mForm .sug span{display:flex;flex-direction:column;gap:4px;min-width:0}
+#mForm .sug strong{font-size:16px;font-weight:600}
+#mForm .sug mark{background:none;color:#6ea0ff}
+#mForm .sug small{font-size:12.500px;color:#a0a0a3}
+@media (prefers-reduced-motion:reduce){#m *{animation:none!important}}

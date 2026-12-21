@@ -1,5 +1,5 @@
 // Service worker: guarda la "carcasa" de la app para que abra sin conexión.
-const CACHE = 'calendario-v2';
+const CACHE = 'calendario-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'mobile.css', 'mobile.js', 'app.js', 'config.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', e => {

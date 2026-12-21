@@ -31,12 +31,11 @@ const M = (() => {
     ok: svg('<path d="M4 12.5l5.5 5.5L20 6.5"/>'),
     back: svg('<path d="M15 4l-8 8 8 8"/>'),
     clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/>', 19),
-    pin: svg('<path d="M12 21.5c4-4.300 7-8 7-11.500a7 7 0 10-14 0c0 3.500 3 7.200 7 11.500z"/><circle cx="12" cy="10" r="2.500"/>', 19),
+    x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+    chev: svg('<path d="M6 9l6 6 6-6"/>', 17),
     cal: svg('<rect x="3.500" y="5" width="17" height="15.500" rx="3"/><path d="M3.500 9.500h17M8 2.500V6M16 2.500V6"/>', 19),
     bell: svg('<path d="M6 16.500V11a6 6 0 1112 0v5.500l1.500 1.500h-15zM10 21h4"/>', 19),
     rep: svg('<path d="M4 11V9a3 3 0 013-3h12M16 3l3 3-3 3M20 13v2a3 3 0 01-3 3H5M8 21l-3-3 3-3"/>', 19),
-    note: svg('<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8.500 9.500h7M8.500 14.500h7"/>', 19),
-    cam: svg('<rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 11l6-3.500v9L16 13"/>', 19),
     del: svg('<path d="M4 6.500h16M9 6V3.500h6V6M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6"/>', 19),
   };
   const calGlyph = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path fill="currentColor" d="M3 0h1.500v1.500h5V0H11v1.500h.5A2 2 0 0113.500 3.500V4H.5v-.5a2 2 0 012-2H3zM.5 5.300h13V12a2 2 0 01-2 2h-9a2 2 0 01-2-2z"/><path stroke="#04180e" stroke-width="1.200" d="M3.500 8h7M3.500 10.700h4"/></svg>';
@@ -56,6 +55,10 @@ const M = (() => {
     <div id="mDrawer" class="ov drawer" hidden><div class="scrim"></div><nav></nav></div>
     <div id="mFind" class="ov full" hidden><div class="fh"><button type="button" aria-label="Volver">${I.back}</button><input type="search" placeholder="Buscar eventos" enterkeyhint="search"></div><div class="fr"></div></div>
     <div id="mForm" class="ov full" hidden></div>
+    <div id="mRem" class="ov ask" hidden><div class="scrim"></div><div class="box rbox">
+      <div class="rh"><button type="button" data-done aria-label="Salir">${I.x}</button><b>Recordatorio personalizado</b><button type="button" class="tick" data-done aria-label="Listo">${I.ok}</button></div>
+      <div class="wheels"><div class="wheel" data-w="n" aria-label="Cantidad"></div><div class="wheel" data-w="u" aria-label="Unidad"></div></div>
+      <button type="button" class="add"></button><div class="added"></div></div></div>
     <div id="mAsk" class="ov ask" hidden><div class="scrim"></div><div class="box"></div></div>`;
     bindUI();
   }
@@ -134,6 +137,7 @@ const M = (() => {
       q('.auth').hidden = true;
       if (!state.demo) saveCache();
       refresh();
+      return true;
     } catch (e) {
       if (id !== seq) return;
       if (e.auth) q('.auth').hidden = false;
@@ -373,42 +377,48 @@ const M = (() => {
   }
 
   /* ---------- formulario ---------- */
-  const REM = [['none', 'Sin aviso'], ['0', 'A la hora del evento'], ['10', '10 minutos antes'], ['30', '30 minutos antes'], ['60', '1 hora antes'], ['1440', '1 día antes'], ['default', 'Aviso predeterminado']];
   const REP = [['', 'No repetir'], ['DAILY', 'Cada día'], ['WEEKLY', 'Cada semana'], ['MONTHLY', 'Cada mes'], ['YEARLY', 'Cada año']];
   const f = {};
+  const PRE = [10, 60, 1440], MAXR = 5; // Google admite 5 avisos por evento
+  const UNITS = [['minuto', 1, 0, 59], ['hora', 60, 1, 23], ['día', 1440, 1, 28], ['semana', 10080, 1, 4]];
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  function remText(min) {
+    if (!min) return 'A la hora del evento';
+    const x = [...UNITS].reverse().find(k => min % k[1] === 0);
+    return plural(min / x[1], x[0]) + ' antes';
+  }
   const fq = s => q('#mForm ' + s);
   const opts = (l, v) => l.map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
 
   function openForm(e, title = '') {
+    const defs = calOf(e?.cal)?.defaultReminders || [], r = e?.reminders;
+    const ov = !e ? [{ method: 'popup', minutes: 10 }] : !r || r.useDefault ? defs : r.overrides || [];
+    f.rem = [...new Set(ov.filter(x => x.method === 'popup').map(x => x.minutes))].sort((a, b) => a - b);
+    f.mail = ov.filter(x => x.method !== 'popup'); f.remDirty = !e;
     f.e = e; f.ro = !!e && !canWrite(calOf(e.cal)); f.color = e?.colorId || '';
     if (e) { f.all = isAll(e); f.s = evStart(e); f.f = f.all ? addDays(evEnd(e), -1) : evEnd(e); }
     else {
       const n = new Date(); f.all = false; f.s = new Date(m.sel);
       f.s.setHours(ymd(n) === ymd(m.sel) ? Math.min(23, n.getHours() + 1) : 8); f.f = new Date(+f.s + 36e5);
     }
-    const r = e?.reminders;
-    const rem = !e ? '10' : !r || r.useDefault ? 'default' : r.overrides?.length ? String(r.overrides[0].minutes) : 'none';
-    const remL = REM.some(x => x[0] === rem) ? REM : [...REM, [rem, rem + ' minutos antes']];
-    const cals = e ? [calOf(e.cal)] : state.cals.filter(canWrite);
-    f.rem = rem;
+    const cals = state.cals.filter(canWrite);
+    f.cal = e?.cal || (cals.find(c => c.primary) || cals[0])?.id;
     fq('').innerHTML = `<form autocomplete="off"><fieldset class="sheet" ${f.ro ? 'disabled' : ''}>
-      <div class="r tt"><input name="t" placeholder="Título" value="${esc(e?.summary || title)}" enterkeyhint="done"><button type="button" class="dot" aria-label="Color"></button></div>
+      <div class="r tt"><input name="t" placeholder="Título" value="${esc(e?.summary || title)}" enterkeyhint="done"><button type="button" class="dot" aria-label="Color"></button><div class="sug" hidden></div></div>
       <div class="sw" hidden>${Object.entries({ '': '', ...EVC }).map(([k, c]) => `<button type="button" data-c="${k}" style="--c:${c || 'var(--cc)'}" aria-label="Color ${k || 'del calendario'}"></button>`).join('')}</div>
       <label class="r nb">${I.clock}<span>Todo el día</span><input type="checkbox" role="switch" name="all" ${f.all ? 'checked' : ''}></label>
       <div class="when">${['s', 'f'].map(k => `<div><label><span data-l="${k}d"></span><input type="date" name="${k}d" aria-label="Fecha de ${k === 's' ? 'inicio' : 'fin'}"></label><label class="hr"><span data-l="${k}t"></span><input type="time" name="${k}t" aria-label="Hora de ${k === 's' ? 'inicio' : 'fin'}"></label></div>`).join('<i>→</i>')}</div>
-      <label class="r">${I.pin}<input name="loc" placeholder="Ubicación" value="${esc(e?.location || '')}"></label>
-      <label class="r">${I.cal}<select name="cal" ${e ? 'disabled' : ''}>${opts(cals.map(c => [c.id, c.summaryOverride || c.summary]), e?.cal || cals.find(c => c.primary)?.id)}</select></label>
-      <label class="r">${I.bell}<select name="rem">${opts(remL, rem)}</select></label>
+      <div class="rem"><button type="button" class="r" data-rem aria-expanded="false">${I.bell}<span></span>${I.chev}</button>
+        <div class="fold"><div><div class="chips"></div><button type="button" class="cust" data-cust>${I.plus}<span>Personalizado</span></button></div></div></div>
       ${e ? (e.recurringEventId ? `<div class="r">${I.rep}<span>Evento que se repite</span></div>` : '') : `<label class="r">${I.rep}<select name="rep">${opts(REP, '')}</select></label>`}
-      <label class="r">${I.note}<textarea name="desc" placeholder="Notas" rows="1">${esc(e?.description || '')}</textarea></label>
-      ${e?.hangoutLink ? `<a class="r" href="${esc(e.hangoutLink)}" target="_blank" rel="noopener">${I.cam}<span>Unirse a la videoconferencia</span></a>` : f.ro ? '' : `<label class="r">${I.cam}<span>Videoconferencia</span><input type="checkbox" role="switch" name="meet"></label>`}
+      ${!f.ro && cals.length > 1 ? `<label class="r">${I.cal}<select name="cal" ${e ? 'disabled' : ''} aria-label="Calendario">${opts(cals.map(c => [c.id, c.summaryOverride || c.summary]), f.cal)}</select></label>` : ''}
       ${e && !f.ro ? `<button type="button" class="r red" data-del>${I.del}<span>Eliminar</span></button>` : ''}
     </fieldset><div class="bar"><button type="button" data-x>${f.ro ? 'Cerrar' : 'Cancelar'}</button>${f.ro ? '' : '<i></i><button type="submit">Guardar</button>'}</div></form>`;
-    paint(); openOv(q('#mForm'));
+    paint(); paintRem(); openOv(q('#mForm'));
     if (!e && !title) fq('[name=t]').focus();
   }
   function paint() {
-    const v = n => fq(`[name=${n}]`), cc = calColor(calOf(v('cal').value));
+    const v = n => fq(`[name=${n}]`), cc = calColor(calOf(f.cal));
     fq('').style.setProperty('--cc', cc);
     fq('.dot').style.setProperty('--c', EVC[f.color] || cc);
     fq('.when').classList.toggle('all', f.all);
@@ -422,7 +432,8 @@ const M = (() => {
   }
   function formChange(e) {
     const n = e.target.name, val = e.target.value;
-    if (n === 'all') { f.all = e.target.checked; if (!f.all && f.f <= f.s) f.f = new Date(+f.s + 36e5); }
+    if (n === 'cal') f.cal = val;
+    else if (n === 'all') { f.all = e.target.checked; if (!f.all && f.f <= f.s) f.f = new Date(+f.s + 36e5); }
     else if (/^[sf][dt]$/.test(n) && val) {
       const k = n[0], d = new Date(f[k]), old = +f.s;
       if (n[1] === 'd') { const [y, mo, da] = val.split('-'); d.setFullYear(+y, mo - 1, +da); }
@@ -432,12 +443,93 @@ const M = (() => {
     }
     paint();
   }
+  /* ---------- recordatorios ---------- */
+  function paintRem(added) {
+    const n = f.rem.length + f.mail.length;
+    fq('[data-rem] span').textContent = f.rem.length ? f.rem.map(remText).join(', ') : 'Sin recordatorio';
+    fq('[data-rem]').classList.toggle('off', !f.rem.length);
+    fq('.chips').innerHTML = [...PRE, ...f.rem.filter(x => !PRE.includes(x))].map(x => {
+      const on = f.rem.includes(x), own = !PRE.includes(x);
+      return `<button type="button" data-min="${x}" class="${on ? 'on' : ''}${x === added && own ? ' new' : ''}" aria-pressed="${on}">${own ? remText(x).replace(' antes', '') + I.x : plural(x / (x < 60 ? 1 : x < 1440 ? 60 : 1440), x < 60 ? 'minuto' : x < 1440 ? 'hora' : 'día')}</button>`;
+    }).join('');
+    q('.added').innerHTML = f.rem.map(x => `<div class="${x === added ? 'new' : ''}">${I.bell}<span>${remText(x)}</span><button type="button" data-min="${x}" aria-label="Quitar ${remText(x)}">${I.x}</button></div>`).join('') + (n >= MAXR ? '<p>Has llegado al máximo de 5 que permite Google.</p>' : '');
+    label();
+  }
+  function toggleRem(min) {
+    const had = f.rem.includes(min);
+    if (!had && f.rem.length + f.mail.length >= MAXR) { toast('Google permite 5 recordatorios por evento'); return; }
+    f.rem = had ? f.rem.filter(x => x !== min) : [...f.rem, min].sort((a, b) => a - b);
+    f.remDirty = true; navigator.vibrate?.(8); paintRem(had ? null : min);
+  }
+  function fold(open) {
+    const b = fq('[data-rem]'); if (!b) return;
+    b.setAttribute('aria-expanded', open); fq('.rem').classList.toggle('open', open);
+  }
+  const ROW = 44, w = { u: 0, n: 15 };
+  const wheel = k => q(`.wheel[data-w=${k}]`);
+  const picked = () => w.n * UNITS[w.u][1];
+  function label() {
+    const b = q('#mRem .add'), min = picked(), has = f.rem.includes(min), full = f.rem.length + f.mail.length >= MAXR;
+    b.disabled = has || full;
+    b.textContent = has ? 'Ya está añadido' : full ? 'Máximo de 5 recordatorios' : `Añadir ${min ? remText(min) : 'a la hora del evento'}`;
+  }
+  function fill(k) {
+    const el = wheel(k), [, , lo, hi] = UNITS[w.u];
+    if (k === 'n') w.n = Math.min(hi, Math.max(lo, w.n));
+    const items = k === 'u' ? UNITS.map(x => x[0] + 's') : [...Array(hi - lo + 1)].map((_, i) => lo + i);
+    el.innerHTML = items.map(x => `<div>${x}</div>`).join('');
+    el.scrollTop = (k === 'u' ? w.u : w.n - lo) * ROW; mark(k);
+  }
+  function mark(k) {
+    const i = k === 'u' ? w.u : w.n - UNITS[w.u][2], el = wheel(k);
+    el.querySelector('.cur')?.classList.remove('cur'); el.children[i]?.classList.add('cur');
+  }
+  function spin(k) {
+    const el = wheel(k), i = Math.min(el.children.length - 1, Math.max(0, Math.round(el.scrollTop / ROW)));
+    if (k === 'u') { if (i === w.u) return; w.u = i; mark('u'); fill('n'); }
+    else { const n = i + UNITS[w.u][2]; if (n === w.n) return; w.n = n; mark('n'); }
+    label();
+  }
+  function openRem() {
+    document.activeElement?.blur();
+    openOv(q('#mRem')); w.u = 0; w.n = 15; fill('u'); fill('n'); paintRem();
+  }
+
+  /* ---------- sugerencias de eventos anteriores ---------- */
+  const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function suggest() {
+    const box = fq('.sug'), t = fq('[name=t]').value.trim(), k = norm(t);
+    f.sug = [];
+    if (!f.e && k.length > 1) {
+      const seen = new Set();
+      for (const e of [...m.evs.values()].filter(x => x.summary && canWrite(calOf(x.cal)) && norm(x.summary).split(/\s+/).some((_, i, a) => a.slice(i).join(' ').startsWith(k))).sort((a, b) => evStart(b) - evStart(a))) {
+        const s = evStart(e), id = [norm(e.summary), isAll(e) || h12s(s), evEnd(e) - s].join('|');
+        if (!seen.has(id)) { seen.add(id); f.sug.push(e); }
+        if (f.sug.length === 6) break;
+      }
+    }
+    box.innerHTML = f.sug.map((e, i) => {
+      const at = norm(e.summary).indexOf(k), s = e.summary, same = norm(s).length === s.length && at >= 0;
+      return `<button type="button" data-sug="${i}" style="--c:${evColor(e)}"><u></u><span><strong>${same ? esc(s.slice(0, at)) + '<mark>' + esc(s.slice(at, at + k.length)) + '</mark>' + esc(s.slice(at + k.length)) : esc(s)}</strong><small>${isAll(e) ? 'Todo el día' : h12s(evStart(e)) + ' - ' + h12s(evEnd(e))}</small></span></button>`;
+    }).join('');
+    box.hidden = !f.sug.length;
+  }
+  function useSuggestion(e) {
+    const s = evStart(e), n = new Date(f.s);
+    f.all = isAll(e);
+    if (f.all) { f.s = sod(n); f.f = addDays(f.s, Math.max(0, Math.round((evEnd(e) - s) / 864e5) - 1)); }
+    else { n.setHours(s.getHours(), s.getMinutes(), 0, 0); f.s = n; f.f = new Date(+n + (evEnd(e) - s)); }
+    f.color = e.colorId || '';
+    fq('[name=t]').value = e.summary; fq('[name=all]').checked = f.all;
+    if (e.reminders && !e.reminders.useDefault) { f.rem = (e.reminders.overrides || []).filter(x => x.method === 'popup').map(x => x.minutes).sort((a, b) => a - b); paintRem(); }
+    fq('.sug').hidden = true; document.activeElement?.blur(); paint();
+  }
+
   const times = (all, s, e, patch) => {
     const x = patch ? { date: null } : {}, y = patch ? { dateTime: null, timeZone: null } : {};
     return all ? { start: { ...y, date: ymd(s) }, end: { ...y, date: ymd(addDays(e, 1)) } }
       : { start: { ...x, dateTime: s.toISOString(), timeZone: TZ }, end: { ...x, dateTime: e.toISOString(), timeZone: TZ } };
   };
-  const remBody = v => v === 'default' ? { useDefault: true } : { useDefault: false, overrides: v === 'none' ? [] : [{ method: 'popup', minutes: +v }] };
   const evUrl = (cal, id) => `${calPath(cal)}/${encodeURIComponent(id)}`;
 
   async function save(ev) {
@@ -448,16 +540,14 @@ const M = (() => {
     try {
       await ensureAuth();
       const v = n => fq(`[name=${n}]`), e = f.e;
-      const body = { summary: v('t').value.trim(), location: v('loc').value.trim(), description: v('desc').value };
-      if (!e || v('rem').value !== f.rem) body.reminders = remBody(v('rem').value);
+      const body = { summary: v('t').value.trim() }; // lugar y notas ya guardados no se tocan
+      if (f.remDirty) body.reminders = { useDefault: false, overrides: [...f.mail, ...f.rem.map(x => ({ method: 'popup', minutes: x }))] };
       if (f.color !== (e?.colorId || '')) body.colorId = f.color || null;
-      let qs = '';
-      if (v('meet')?.checked) { qs = '?conferenceDataVersion=1'; body.conferenceData = { createRequest: { requestId: 'r' + Date.now(), conferenceSolutionKey: { type: 'hangoutsMeet' } } }; }
-      let out, cal = v('cal').value, again = false;
+      let out, cal = f.cal, again = false;
       if (!e) {
         Object.assign(body, times(f.all, f.s, f.f));
         if (v('rep').value) { body.recurrence = ['RRULE:FREQ=' + v('rep').value]; again = true; }
-        out = await api(calPath(cal) + qs, { method: 'POST', body: JSON.stringify(body) });
+        out = await api(calPath(cal), { method: 'POST', body: JSON.stringify(body) });
       } else {
         cal = e.cal;
         let scope = 'one';
@@ -470,8 +560,8 @@ const M = (() => {
           const ma = await api(evUrl(cal, e.recurringEventId)), oldEnd = f.all ? addDays(evEnd(e), -1) : evEnd(e);
           const s = new Date(+evStart(ma) + (f.s - evStart(e))), me = f.all ? addDays(evEnd(ma), -1) : evEnd(ma);
           if (+f.s !== +evStart(e) || +f.f !== +oldEnd) Object.assign(body, times(f.all, s, new Date(+me + (f.f - oldEnd)), true));
-          await api(evUrl(cal, e.recurringEventId) + qs, { method: 'PATCH', body: JSON.stringify(body) }); again = true;
-        } else out = await api(evUrl(cal, e.id) + qs, { method: 'PATCH', body: JSON.stringify({ ...body, ...times(f.all, f.s, f.f, true) }) });
+          await api(evUrl(cal, e.recurringEventId), { method: 'PATCH', body: JSON.stringify(body) }); again = true;
+        } else out = await api(evUrl(cal, e.id), { method: 'PATCH', body: JSON.stringify({ ...body, ...times(f.all, f.s, f.f, true) }) });
       }
       const day = sod(f.s);
       await closeOv();
@@ -545,7 +635,7 @@ const M = (() => {
     };
     q('#mDrawer nav').addEventListener('click', async e => {
       const a = e.target.dataset.a; if (!a) return;
-      if (a === 'sync') { const p = ensureAuth(); await closeOv(); p.then(() => sync(true)).catch(() => toast('No se pudo conectar')); }
+      if (a === 'sync') { const p = ensureAuth(); await closeOv(); p.then(() => sync(true)).then(ok => ok && toast('Calendario actualizado')).catch(() => toast('No se pudo conectar')); }
       else {
         if (state.token && window.google?.accounts) google.accounts.oauth2.revoke(state.token, () => { });
         for (const k of ['signedIn', 'tok', 'mcache', 'calcache', 'evcache', 'hint']) localStorage.removeItem(k);
@@ -557,9 +647,27 @@ const M = (() => {
     q('#mFind .fr').onclick = async e => { const b = e.target.closest('[data-day]'); if (b) { await closeOv(); go(new Date(b.dataset.day + 'T00:00:00')); } };
     const fo = q('#mForm');
     fo.addEventListener('submit', save); fo.addEventListener('change', formChange);
+    fo.addEventListener('input', e => { if (e.target.name === 't') suggest(); });
+    const sheet = q('#mRem');
+    sheet.onclick = e => {
+      const t = e.target, b = t.closest('[data-min]'), row = t.closest('.wheel>div');
+      if (t.closest('.scrim,[data-done]')) closeOv();
+      else if (t.closest('.add')) toggleRem(picked());
+      else if (b) toggleRem(+b.dataset.min);
+      else if (row) row.parentNode.scrollTo({ top: [...row.parentNode.children].indexOf(row) * ROW, behavior: 'smooth' });
+    };
+    for (const k of ['n', 'u']) wheel(k).addEventListener('scroll', () => spin(k), { passive: true });
     fo.addEventListener('click', e => {
       const t = e.target;
+      if (!t.closest('.tt') && fq('.sug')) fq('.sug').hidden = true;
+      if (t.closest('[data-rem]')) { document.activeElement?.blur(); fold(!fq('.rem').classList.contains('open')); return; }
+      if (!t.closest('.rem')) fold(false);
+      const sel = !t.closest('select') && t.closest('label')?.querySelector('select');
       if (t.closest('[data-x]')) closeOv();
+      else if (t.closest('[data-sug]')) useSuggestion(f.sug[t.closest('[data-sug]').dataset.sug]);
+      else if (t.closest('[data-min]')) toggleRem(+t.closest('[data-min]').dataset.min);
+      else if (t.closest('[data-cust]')) openRem();
+      else if (sel) { try { sel.showPicker(); } catch { sel.focus(); } }
       else if (t.closest('[data-del]')) del();
       else if (t.closest('.dot')) fq('.sw').hidden = !fq('.sw').hidden;
       else if (t.closest('[data-c]')) { f.color = t.closest('[data-c]').dataset.c; fq('.sw').hidden = true; paint(); }
