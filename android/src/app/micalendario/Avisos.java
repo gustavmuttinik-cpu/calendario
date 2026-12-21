@@ -10,6 +10,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.provider.CalendarContract.Reminders;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
 import java.time.Instant;
@@ -76,23 +79,37 @@ class Avisos {
         return m;
     }
 
-    private static void lanzar(Context c, boolean sonar) {
+    /** Con permiso «Aparecer encima» abre la pantalla completa directamente; si en 2,5 s no ha salido, lo intenta la notificación. */
+    static void lanzar(Context c, boolean sonar) {
+        if (actual(c) == null) return;
+        boolean directo = Settings.canDrawOverlays(c);
+        notificar(c, sonar, directo);
+        if (!directo) return;
+        if (sonar) {
+            c.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "micalendario:aviso").acquire(6000);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> { if (!AlertaActivity.visible && actual(c) != null) notificar(c, true, false); }, 2500);
+        }
+        c.startActivity(pantalla(c, sonar, true));
+    }
+    private static Intent pantalla(Context c, boolean sonar, boolean directo) {
+        return new Intent(c, AlertaActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("sonar", sonar).putExtra("directo", directo);
+    }
+    private static void notificar(Context c, boolean sonar, boolean directo) {
         JSONObject a = actual(c); if (a == null) return;
         NotificationManager n = c.getSystemService(NotificationManager.class);
         NotificationChannel k = new NotificationChannel(CANAL, "Avisos de eventos", NotificationManager.IMPORTANCE_HIGH);
         k.enableVibration(true); k.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         n.createNotificationChannel(k);
-        Intent i = new Intent(c, AlertaActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("sonar", sonar);
-        PendingIntent abrir = PendingIntent.getActivity(c, 2, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        n.createNotificationChannel(new NotificationChannel(CANAL + "_fijo", "Aviso en pantalla", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent abrir = PendingIntent.getActivity(c, 2, pantalla(c, sonar, directo), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent quitar = PendingIntent.getBroadcast(c, 3, new Intent(c, Reloj.class).setAction("descartar"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        n.notify(1, new Notification.Builder(c, CANAL).setSmallIcon(R.drawable.icono_aviso).setColor(0xff1a73e8)
+        Notification.Builder b = new Notification.Builder(c, directo ? CANAL + "_fijo" : CANAL).setSmallIcon(R.drawable.icono_aviso).setColor(0xff1a73e8)
             .setContentTitle(a.optString("titulo")).setContentText(cuando(a)).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setOngoing(true).setOnlyAlertOnce(!sonar).setContentIntent(abrir).setFullScreenIntent(abrir, true)
-            .addAction(new Notification.Action.Builder(null, "Descartar", quitar).build()).build());
-        // Con el móvil en uso, Android solo enseña un globo; con «Aparecer encima» se puede abrir la pantalla completa
-        if (Settings.canDrawOverlays(c)) c.startActivity(i);
+            .setOngoing(true).setOnlyAlertOnce(!sonar).setContentIntent(abrir)
+            .addAction(new Notification.Action.Builder(null, "Descartar", quitar).build());
+        if (!directo) b.setFullScreenIntent(abrir, true);
+        n.notify(1, b.build());
     }
-
     static String cuando(JSONObject a) {
         long ini = a.optLong("ini");
         LocalDate d = Instant.ofEpochMilli(ini).atZone(ZoneId.systemDefault()).toLocalDate(), hoy = LocalDate.now();

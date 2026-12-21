@@ -75,22 +75,27 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/index.html" + (nuevo ? "?nuevo" : ""));
         if (nuevo) teclado();
         hilo.execute(() -> Reloj.ponerAlDia(getApplicationContext()));
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !getPreferences(MODE_PRIVATE).getBoolean("avisosPedidos", false)) {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("avisosPedidos", true).apply();
-            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2);
-        } else pedirEncima();
     }
 
-    /** Para que el aviso ocupe toda la pantalla también con el móvil en uso. Se pregunta una sola vez. */
-    private void pedirEncima() {
-        if (Settings.canDrawOverlays(this) || getPreferences(MODE_PRIVATE).getBoolean("encimaPedido", false)) return;
-        getPreferences(MODE_PRIVATE).edit().putBoolean("encimaPedido", true).apply();
-        new android.app.AlertDialog.Builder(this).setTitle("Avisos a pantalla completa")
+    /** Cada vez que la app queda a la vista, comprueba si faltan permisos para los avisos. */
+    @Override protected void onResume() {
+        super.onResume();
+        ui.postDelayed(() -> { if (hayPermiso() && hasWindowFocus()) pedirAvisos(false); }, 900);
+    }
+    /** Con insistir = false no vuelve a preguntar lo que ya se rechazó. */
+    private void pedirAvisos(boolean insistir) {
+        if (getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return;
+        android.content.SharedPreferences no = getSharedPreferences("rechazados", MODE_PRIVATE);
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (!no.getBoolean("avisos", false)) { requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2); return; }
+            if (insistir) { startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); return; }
+        }
+        if (Settings.canDrawOverlays(this) || (no.getBoolean("encima", false) && !insistir)) return;
+        new android.app.AlertDialog.Builder(this).setTitle("Avisos a pantalla completa").setCancelable(false)
             .setMessage("Para que los avisos ocupen toda la pantalla mientras usas el móvil, activa Mi Calendario en «Aparecer encima».")
             .setPositiveButton("Abrir ajustes", (d, w) -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))))
-            .setNegativeButton("Ahora no", null).show();
+            .setNegativeButton("Ahora no", (d, w) -> no.edit().putBoolean("encima", true).apply()).show();
     }
-
     /** El widget abre la app con la acción "nuevo". */
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i); setIntent(i);
@@ -102,7 +107,10 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int n, String[] p, int[] r) {
-        if (n == 2) { pedirEncima(); return; }
+        if (n == 2) { // r llega vacío si Android canceló la pregunta: no cuenta como rechazo
+            if (r.length > 0 && r[0] != PackageManager.PERMISSION_GRANTED) getSharedPreferences("rechazados", MODE_PRIVATE).edit().putBoolean("avisos", true).apply();
+            return; // al volver a primer plano, onResume sigue con el otro permiso
+        }
         if (hayPermiso()) { cargar(); return; }
         new android.app.AlertDialog.Builder(this)
             .setMessage("Mi Calendario necesita permiso para leer y guardar los eventos de tu móvil.")
@@ -130,6 +138,7 @@ public class MainActivity extends Activity {
     /** Lo que la interfaz puede pedir: las mismas rutas que la API de Google Calendar. */
     private class Puente {
         @JavascriptInterface public void probarAviso() {
+            ui.post(() -> pedirAvisos(true));
             hilo.execute(() -> { try { Avisos.probar(getApplicationContext()); } catch (Exception e) { android.util.Log.w("MiCalendario", e); } });
         }
         @JavascriptInterface public void ponerWidget() {

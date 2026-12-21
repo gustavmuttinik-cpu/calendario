@@ -40,6 +40,7 @@ public class AlertaActivity extends Activity {
     private final Runnable reloj = this::pintar, sonido = this::sonar, volver = this::volver;
     private final Runnable apagar = () -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     private TextView titulo, cuando, falta, mas, posponer, menosB, masB;
+    static volatile boolean visible;
     private int paso; private long hasta; private Ringtone tono;
 
     @Override protected void onCreate(Bundle b) {
@@ -88,8 +89,9 @@ public class AlertaActivity extends Activity {
         if (!i.getBooleanExtra("sonar", false) || System.currentTimeMillis() < hasta - ENCENDIDA + 3000) return;
         hasta = System.currentTimeMillis() + ENCENDIDA;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        h.removeCallbacks(apagar); h.postDelayed(apagar, ENCENDIDA);
-        h.removeCallbacks(sonido); h.postDelayed(sonido, 3500); // la primera vez suena la propia notificación
+        // Al soltar la pantalla, Android aún espera su propio tiempo de apagado: se descuenta para que sumen unos 30 s
+        h.removeCallbacks(apagar); h.postDelayed(apagar, Math.max(1000, ENCENDIDA - Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, 30000)));
+        h.removeCallbacks(sonido); h.postDelayed(sonido, i.getBooleanExtra("directo", false) ? 0 : 3500); // si no es directo, primero suena la notificación
     }
 
     /** Respeta el modo del móvil: en silencio no suena ni vibra, en vibración solo vibra. */
@@ -132,8 +134,8 @@ public class AlertaActivity extends Activity {
     }
 
     @Override public void onBackPressed() { /* solo se sale con Descartar o Posponer */ }
-    @Override protected void onStart() { super.onStart(); h.removeCallbacks(volver); }
-    @Override protected void onStop() { super.onStop(); if (!isFinishing()) h.postDelayed(volver, 1200); }
+    @Override protected void onStart() { super.onStart(); visible = true; h.removeCallbacks(volver); }
+    @Override protected void onStop() { super.onStop(); visible = false; if (!isFinishing()) h.postDelayed(volver, 1200); }
     /** Si se sale con Inicio, vuelve a aparecer; no lo hace con la pantalla apagada ni durante una llamada. */
     private void volver() {
         if (Avisos.actual(this) == null || !Settings.canDrawOverlays(this) || !getSystemService(PowerManager.class).isInteractive()
