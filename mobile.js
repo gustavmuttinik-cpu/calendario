@@ -56,7 +56,7 @@ const M = (() => {
     <div id="mFind" class="ov full" hidden><div class="fh"><button type="button" aria-label="Volver">${I.back}</button><input type="search" placeholder="Buscar eventos" enterkeyhint="search"></div><div class="fr"></div></div>
     <div id="mForm" class="ov full" hidden></div>
     <div id="mRem" class="ov ask" hidden><div class="scrim"></div><div class="box rbox">
-      <div class="rh"><button type="button" data-done aria-label="Salir">${I.x}</button><b>Recordatorio personalizado</b><button type="button" class="tick" data-done aria-label="Listo">${I.ok}</button></div>
+      <div class="rh"><button type="button" data-undo aria-label="Cancelar cambios">${I.x}</button><b>Recordatorio personalizado</b><button type="button" class="tick" data-done aria-label="Listo">${I.ok}</button></div>
       <div class="wheels"><div class="wheel" data-w="n" aria-label="Cantidad"></div><div class="wheel" data-w="u" aria-label="Unidad"></div></div>
       <button type="button" class="add"></button><div class="added"></div></div></div>
     <div id="mAsk" class="ov ask" hidden><div class="scrim"></div><div class="box"></div></div>`;
@@ -492,6 +492,7 @@ const M = (() => {
   }
   function openRem() {
     document.activeElement?.blur();
+    f.before = { rem: [...f.rem], dirty: f.remDirty };
     openOv(q('#mRem')); w.u = 0; w.n = 15; fill('u'); fill('n'); paintRem();
   }
 
@@ -651,7 +652,8 @@ const M = (() => {
     const sheet = q('#mRem');
     sheet.onclick = e => {
       const t = e.target, b = t.closest('[data-min]'), row = t.closest('.wheel>div');
-      if (t.closest('.scrim,[data-done]')) closeOv();
+      if (t.closest('[data-undo]')) { f.rem = f.before.rem; f.remDirty = f.before.dirty; paintRem(); closeOv(); }
+      else if (t.closest('.scrim,[data-done]')) closeOv();
       else if (t.closest('.add')) toggleRem(picked());
       else if (b) toggleRem(+b.dataset.min);
       else if (row) row.parentNode.scrollTo({ top: [...row.parentNode.children].indexOf(row) * ROW, behavior: 'smooth' });
