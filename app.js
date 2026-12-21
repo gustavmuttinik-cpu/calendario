@@ -14,8 +14,9 @@ const state = {
 };
 
 const mqMobile = matchMedia('(max-width:760px), (pointer:coarse) and (max-height:500px)');
-const isMobile = () => mqMobile.matches;
-mqMobile.addEventListener('change', () => location.reload());
+const NATIVE = !!window.Native; // dentro de la app de Android
+const isMobile = () => NATIVE || mqMobile.matches;
+if (!NATIVE) mqMobile.addEventListener('change', () => location.reload());
 
 /* ---------- utilidades de fecha ---------- */
 const pad = n => String(n).padStart(2, '0');
@@ -96,9 +97,22 @@ function autoLogin() {
   refreshToken().then(start).catch(() => showLogin());
 }
 
+/* ---------- app de Android: mismas rutas, pero contra el calendario del móvil ---------- */
+const nativeWait = new Map();
+window.nativeDone = (id, ok, r) => { const w = nativeWait.get(id); nativeWait.delete(id); ok ? w?.res(r) : w?.rej(new Error(r)); };
+window.nativeChanged = () => { if (!document.hidden) M.sync(); };
+function nativeApi(path, opt) {
+  return new Promise((res, rej) => {
+    const id = nativeApi.n = (nativeApi.n || 0) + 1;
+    nativeWait.set(id, { res, rej });
+    Native.call(id, opt.method || 'GET', path, opt.body || '');
+  });
+}
+
 /* ---------- API ---------- */
 async function api(path, opt = {}) {
   if (state.demo) return demoApi(path, opt);
+  if (NATIVE) return nativeApi(path, opt);
   const expired = () => Object.assign(new Error('la sesión ha caducado'), { auth: true });
   if (Date.now() > state.tokenExp) { if (isMobile()) throw expired(); await refreshToken(); }
   const r = await fetch(API + path, {
@@ -495,7 +509,7 @@ function demoApi(path, opt) {
 const APP_FILES = ['index.html', 'style.css', 'mobile.css', 'mobile.js', 'app.js', 'config.js'];
 const tag = r => (r?.headers.get('etag') || '').replace(/^W\//, '');
 async function checkUpdate(manual) {
-  if (!('caches' in window) || checkUpdate.busy) return false;
+  if (NATIVE || !('caches' in window) || checkUpdate.busy) return false;
   checkUpdate.busy = true;
   try {
     const news = (await Promise.all(APP_FILES.map(async f => {
@@ -519,7 +533,8 @@ setInterval(autoUpdate, 120000);
 
 /* ---------- arranque ---------- */
 bind();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
 if (new URLSearchParams(location.search).has('demo')) { state.demo = true; start(); }
+else if (NATIVE) start();
 else if (isMobile() && localStorage.signedIn === '1') { restoreToken(); start(); initClient(); }
 else { showLogin(); if (window.google?.accounts) window.gsiReady(); }

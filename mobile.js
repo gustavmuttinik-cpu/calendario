@@ -141,7 +141,7 @@ const M = (() => {
     } catch (e) {
       if (id !== seq) return;
       if (e.auth) q('.auth').hidden = false;
-      else toast(navigator.onLine ? 'No se pudo sincronizar: ' + e.message : 'Sin conexión: ves los últimos datos guardados');
+      else toast(NATIVE || navigator.onLine ? 'No se pudo sincronizar: ' + e.message : 'Sin conexión: ves los últimos datos guardados');
     }
   }
   // Redibuja sin cortar un gesto o una animación en marcha
@@ -152,7 +152,7 @@ const M = (() => {
   }
   // Se llama dentro de un toque del usuario: así Google puede renovar el permiso
   async function ensureAuth() {
-    if (state.demo || Date.now() < state.tokenExp) return;
+    if (state.demo || NATIVE || Date.now() < state.tokenExp) return;
     await refreshToken();
     q('.auth').hidden = true;
   }
@@ -356,7 +356,7 @@ const M = (() => {
   /* ---------- menú lateral ---------- */
   function openDrawer() {
     q('#mDrawer nav').innerHTML = `<h2>Calendarios</h2>` + state.cals.map(c => `<label style="--c:${calColor(c)}"><input type="checkbox" data-id="${esc(c.id)}" ${state.hidden.has(c.id) ? '' : 'checked'}><span>${esc(c.summaryOverride || c.summary)}</span></label>`).join('') +
-      '<hr><button data-a="sync">Sincronizar ahora</button><button data-a="upd">Buscar actualización</button><button data-a="out">Cerrar sesión</button>';
+      '<hr><button data-a="sync">Sincronizar ahora</button>' + (NATIVE ? '' : '<button data-a="upd">Buscar actualización</button><button data-a="out">Cerrar sesión</button>');
     openOv(q('#mDrawer'));
   }
 
@@ -754,5 +754,5 @@ const M = (() => {
     if (!state.demo) readCache();
     measure(); reindex(); draw(); sync(true);
   }
-  return { start, get on() { return m.on; }, get busy() { return m.on && (stack.length > 0 || !!g.mode || !!q('#mQuick').value); }, parseQuick };
+  return { start, sync: () => sync(true), get on() { return m.on; }, get busy() { return m.on && (stack.length > 0 || !!g.mode || !!q('#mQuick').value); }, parseQuick };
 })();

@@ -102,6 +102,11 @@
 <script src="config.js"></script>
 <script src="mobile.js"></script>
 <script src="app.js"></script>
-<script src="https://accounts.google.com/gsi/client" async defer onload="window.gsiReady&&window.gsiReady()"></script>
+<script>
+  if (!window.Native) { // la app de Android no usa el inicio de sesión de Google
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => window.gsiReady && window.gsiReady(); document.body.append(s);
+  }
+</script>
 </body>
 </html>
