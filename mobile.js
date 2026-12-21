@@ -1,8 +1,10 @@
 'use strict';
-/* Interfaz móvil: mes + eventos del día. Usa state, api() y utilidades de app.js. */
+/* Interfaz: mes + eventos del día. En el móvil se recoge deslizando; en el ordenador (pantalla ancha)
+   el día va en un panel a la derecha y los calendarios a la izquierda. Usa state, api() y utilidades de app.js. */
 const M = (() => {
-  const GAP = 3, LANES = 5;
-  const m = { on: false, p: 0, view: null, sel: null, evs: new Map(), idx: new Map(), from: null, to: null, last: 0, fin: null, H: 50, rows: 5 };
+  const GAP = 3, LANES = 5, PGAP = 6;
+  const m = { on: false, p: 0, view: null, sel: null, evs: new Map(), idx: new Map(), from: null, to: null, last: 0, fin: null, H: 50, rows: 5, pc: false, lanes: LANES };
+  const mqPC = matchMedia('(min-width:900px) and (hover:hover)');
   const q = s => document.querySelector('#m ' + s);
 
   /* ---------- colores: la API devuelve la paleta antigua; estos son los tonos actuales ---------- */
@@ -37,6 +39,13 @@ const M = (() => {
     bell: svg('<path d="M6 16.500V11a6 6 0 1112 0v5.500l1.500 1.500h-15zM10 21h4"/>', 19),
     rep: svg('<path d="M4 11V9a3 3 0 013-3h12M16 3l3 3-3 3M20 13v2a3 3 0 01-3 3H5M8 21l-3-3 3-3"/>', 19),
     del: svg('<path d="M4 6.500h16M9 6V3.500h6V6M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6"/>', 19),
+    prev: svg('<path d="M15 5l-7 7 7 7"/>', 20),
+    next: svg('<path d="M9 5l7 7-7 7"/>', 20),
+    sync: svg('<path d="M20 11a8 8 0 00-14.500-4.500L4 8M4 4v4h4M4 13a8 8 0 0014.500 4.500L20 16M20 20v-4h-4"/>', 18),
+    keys: svg('<rect x="2.500" y="6" width="19" height="12" rx="3"/><path d="M6.500 10h1M10.500 10h1M14.500 10h1M8 14h8"/>', 18),
+    out: svg('<path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4M10 16l-4-4 4-4M6 12h10"/>', 18),
+    upd: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', 18),
+    test: svg('<path d="M6 16.500V11a6 6 0 1112 0v5.500l1.500 1.500h-15zM10 21h4M19 3l2 2M5 3L3 5"/>', 18),
   };
   const calGlyph = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path fill="currentColor" d="M3 0h1.500v1.500h5V0H11v1.500h.5A2 2 0 0113.500 3.500V4H.5v-.5a2 2 0 012-2H3zM.5 5.300h13V12a2 2 0 01-2 2h-9a2 2 0 01-2-2z"/><path stroke="#04180e" stroke-width="1.200" d="M3.500 8h7M3.500 10.700h4"/></svg>';
 
@@ -44,9 +53,12 @@ const M = (() => {
   function build() {
     const el = document.querySelector('#m');
     el.innerHTML = `
+    <aside class="side"></aside>
     <header class="mh"><button id="mMenu" aria-label="Menú">${I.menu}</button><h1></h1>
-      <button id="mSearch" aria-label="Buscar">${I.search}</button>
-      <button id="mToday" aria-label="Ir a hoy"><span></span></button></header>
+      <button id="mPrev" class="pco" aria-label="Mes anterior" title="Mes anterior (Re Pág)">${I.prev}</button>
+      <button id="mNext" class="pco" aria-label="Mes siguiente" title="Mes siguiente (Av Pág)">${I.next}</button>
+      <button id="mSearch" aria-label="Buscar" title="Buscar (Ctrl+K)">${I.search}</button>
+      <button id="mToday" aria-label="Ir a hoy" title="Hoy (T)"><span></span></button></header>
     <div class="mdow">${['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'].map(x => `<div>${x}</div>`).join('')}</div>
     <div class="stage"><div class="pager"><div class="page"></div><div class="page"></div><div class="page"></div></div>
       <section class="day"><div class="din"><div class="dh"></div><div class="list"></div></div></section></div>
@@ -59,7 +71,12 @@ const M = (() => {
       <div class="rh"><button type="button" data-undo aria-label="Cancelar cambios">${I.x}</button><b>Recordatorio personalizado</b><button type="button" class="tick" data-done aria-label="Listo">${I.ok}</button></div>
       <div class="wheels"><div class="wheel" data-w="n" aria-label="Cantidad"></div><div class="wheel" data-w="u" aria-label="Unidad"></div></div>
       <button type="button" class="add"></button><div class="added"></div></div></div>
-    <div id="mAsk" class="ov ask" hidden><div class="scrim"></div><div class="box"></div></div>`;
+    <div id="mAsk" class="ov ask" hidden><div class="scrim"></div><div class="box"></div></div>
+    <div id="mAlert" role="alertdialog" aria-modal="true" aria-labelledby="mAlertT" hidden><div class="a-in">
+      <div class="chip"><span class="logo">${I.cal}</span><span data-a="cuando2"></span></div>
+      <h2 id="mAlertT"></h2><p data-a="cuando"></p><p data-a="falta"></p><p class="otros" data-a="otros"></p>
+      <button type="button" class="dis" data-a="dis">Descartar</button></div>
+      <div class="snz"><button type="button" data-a="menos" aria-label="Posponer menos">−</button><button type="button" class="go" data-a="snz"></button><button type="button" data-a="mas" aria-label="Posponer más">+</button></div></div>`;
     bindUI();
   }
 
@@ -124,6 +141,7 @@ const M = (() => {
           localStorage.calcache = JSON.stringify(state.cals);
           const pr = state.cals.find(c => c.primary); if (pr) localStorage.hint = pr.id;
         }
+        renderSide();
       }
       const got = (await Promise.all(state.cals.map(c => fetchCal(c, from, to)))).flat();
       if (id !== seq) return;
@@ -146,7 +164,7 @@ const M = (() => {
   }
   // Redibuja sin cortar un gesto o una animación en marcha
   function refresh() {
-    reindex();
+    reindex(); avPlan();
     if (m.fin || g.mode) { m.dirty = true; return; }
     m.dirty = false; draw();
   }
@@ -170,20 +188,20 @@ const M = (() => {
       const lists = days.map(d => m.idx.get(ymd(d)) || []);
       const span = new Map();
       lists.forEach((l, i) => l.forEach(x => { const o = span.get(x); if (o) o[1] = i; else span.set(x, [i, i]); }));
-      const used = days.map(() => []), join = [], top = [];
+      const used = days.map(() => []), join = [], top = [], hid = days.map(() => 0);
       let bars = '';
       for (const [x, [a, b]] of [...span].sort((p, n) => cmp(p[0], n[0]))) {
         let l = 0;
-        while (l < LANES && used.slice(a, b + 1).some(u => u[l])) l++;
-        if (l >= LANES) continue;
-        const c = evColor(x.e);
+        while (l < m.lanes && used.slice(a, b + 1).some(u => u[l])) l++;
+        if (l >= m.lanes) { for (let i = a; i <= b; i++) hid[i]++; continue; }
+        const c = evColor(x.e), tm = !x.all && x.days === 1; // con hora y de un solo día: punto + hora en el ordenador
         for (let i = a; i <= b; i++) { used[i][l] = 1; if (l === 0) { top[i] = c; if (i < b) join[i] = 1; } }
         const dim = days[a].getMonth() !== v.getMonth() && days[b].getMonth() !== v.getMonth();
-        bars += `<i class="${dim ? 'o' : ''}" style="--c:${c};--a:${a};--n:${b - a + 1};--l:${l}"></i>`;
+        bars += `<i class="${dim ? 'o' : ''}${tm ? ' tm' : ''}" style="--c:${c};--a:${a};--n:${b - a + 1};--l:${l}"><span>${tm ? `<small>${h12(x.s)}</small> ` : ''}${esc(ttl(x.e))}</span></i>`;
       }
       h += '<div class="row">' + days.map((d, i) => {
         const k = ymd(d);
-        return `<div class="c${d.getMonth() !== v.getMonth() ? ' o' : ''}${k === today ? ' t' : ''}${k === sel ? ' s' : ''}${join[i] ? ' jr' : ''}${join[i - 1] ? ' jl' : ''}" data-d="${k}"${top[i] ? ` style="--c:${top[i]}"` : ''}><b>${d.getDate()}</b></div>`;
+        return `<div class="c${d.getMonth() !== v.getMonth() ? ' o' : ''}${k === today ? ' t' : ''}${k === sel ? ' s' : ''}${join[i] ? ' jr' : ''}${join[i - 1] ? ' jl' : ''}" data-d="${k}"${top[i] ? ` style="--c:${top[i]}"` : ''}><b>${d.getDate()}</b>${hid[i] ? `<s>+${hid[i]}</s>` : ''}</div>`;
       }).join('') + bars + '</div>';
     }
     return h + '</div>';
@@ -204,15 +222,19 @@ const M = (() => {
   }
   function draw() {
     m.rows = rowsOf(m.view);
+    if (m.pc) sizePC();
     const y = m.view.getFullYear();
-    q('h1').textContent = mon(m.view) + (y === new Date().getFullYear() ? '' : ' ' + y);
+    q('h1').textContent = mon(m.view) + (y === new Date().getFullYear() && !m.pc ? '' : ' ' + y);
     q('#mToday span').textContent = new Date().getDate();
     document.querySelectorAll('#m .page')[1].innerHTML = gridHTML(m.view);
     drawSides(); drawDay(); setP(m.p);
   }
   function drawDay() {
     const d = m.sel, l = m.idx.get(ymd(d)) || [];
-    q('.dh').innerHTML = `<b>${d.getDate()}</b><span>${wd(d)}</span>`;
+    q('.dh').innerHTML = m.pc ? `<b>${d.getDate()}</b><span><strong>${d.toLocaleDateString('es-ES', { weekday: 'long' })}</strong>${mon(d)} ${d.getFullYear()}</span>`
+      : `<b>${d.getDate()}</b><span>${wd(d)}</span>`;
+    if (m.pc && m.shown !== ymd(d)) { const el = q('.din'); el.classList.remove('fade'); el.offsetWidth; el.classList.add('fade'); }
+    m.shown = ymd(d);
     const inDay = x => x.all || (x.days > 2 && ymd(x.s) !== ymd(d) && ymd(x.f) !== ymd(d));
     const cards = l.filter(inDay), timed = l.filter(x => !inDay(x)).sort((a, b) => a.s - b.s);
     const badge = x => x.n > 1 ? `<em>${x.n}</em>` : '';
@@ -230,6 +252,7 @@ const M = (() => {
 
   // p = 0 mes completo, p = 1 recogido en la semana elegida. Solo usa transform.
   function setP(p, anim) {
+    if (m.pc) { m.p = 0; q('.list').classList.add('sc'); return; } // en el ordenador el día está siempre al lado
     m.p = p;
     const st = q('.stage'), grid = document.querySelectorAll('#m .page')[1].firstChild;
     st.classList.toggle('an', !!anim);
@@ -261,8 +284,10 @@ const M = (() => {
     else {
       const v = addM(m.view, dir), now = new Date();
       sel = target || (+first(now) === +v ? sod(now) : v);
-      q('.stage').classList.add('an');
-      q('.day').style.transform = `translate3d(0,${m.H * rowsOf(v)}px,0)`;
+      if (!m.pc) {
+        q('.stage').classList.add('an');
+        q('.day').style.transform = `translate3d(0,${m.H * rowsOf(v)}px,0)`;
+      }
     }
     pager.classList.add('an');
     pager.style.transform = `translate3d(${-100 * dir}%,0,0)`;
@@ -354,10 +379,35 @@ const M = (() => {
   }
 
   /* ---------- menú lateral ---------- */
+  const calsHTML = () => `<h2>Calendarios</h2>` + state.cals.map(c => `<label style="--c:${calColor(c)}"><input type="checkbox" data-id="${esc(c.id)}" ${state.hidden.has(c.id) ? '' : 'checked'}><span>${esc(c.summaryOverride || c.summary)}</span></label>`).join('');
   function openDrawer() {
-    q('#mDrawer nav').innerHTML = `<h2>Calendarios</h2>` + state.cals.map(c => `<label style="--c:${calColor(c)}"><input type="checkbox" data-id="${esc(c.id)}" ${state.hidden.has(c.id) ? '' : 'checked'}><span>${esc(c.summaryOverride || c.summary)}</span></label>`).join('') +
-      '<hr><button data-a="sync">Sincronizar ahora</button>' + (NATIVE ? '<button data-a="widget">Añadir widget a la pantalla de inicio</button><button data-a="aviso">Probar un aviso</button>' : '<button data-a="upd">Buscar actualización</button><button data-a="out">Cerrar sesión</button>');
+    q('#mDrawer nav').innerHTML = calsHTML() +
+      '<hr><button data-a="sync">Sincronizar ahora</button>' + (NATIVE ? '<button data-a="widget">Añadir widget a la pantalla de inicio</button><button data-a="aviso">Probar un aviso</button>' : '<button data-a="aviso">Probar un aviso</button><button data-a="upd">Buscar actualización</button><button data-a="out">Cerrar sesión</button>');
     openOv(q('#mDrawer'));
+  }
+  // Barra lateral del ordenador
+  function renderSide() {
+    if (!m.pc) return;
+    const sw = (k, t, on, sub) => `<label class="sw2"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" role="switch" data-set="${k}" ${on ? 'checked' : ''}></label>`;
+    q('.side').innerHTML = `<div class="brand"><span class="logo">${I.cal}</span><b>Mi Calendario</b></div>
+      <button class="new" data-a="new">${I.plus}<span>Nuevo evento</span><kbd>N</kbd></button>
+      <div class="cals">${calsHTML()}</div><hr><h2>Avisos</h2>
+      ${sw('av', 'Avisos a pantalla completa', avOn(), 'Con esta web abierta')}
+      ${sw('sys', 'Notificación de Windows', sysOn(), 'Si estás en otra ventana')}
+      <button data-a="aviso">${I.test}<span>Probar un aviso</span></button><hr>
+      <button data-a="sync">${I.sync}<span>Sincronizar ahora</span><kbd>S</kbd></button>
+      <button data-a="keys">${I.keys}<span>Atajos de teclado</span><kbd>?</kbd></button>
+      <button data-a="upd">${I.upd}<span>Buscar actualización</span></button>
+      <button data-a="out">${I.out}<span>Cerrar sesión</span></button>
+      <p class="next"></p>`;
+    avNext();
+  }
+  function showKeys() {
+    const k = [['← →', 'Día anterior / siguiente'], ['↑ ↓', 'Semana anterior / siguiente'], ['Re Pág  Av Pág', 'Mes anterior / siguiente'], ['Rueda', 'Cambiar de mes'],
+      ['T', 'Ir a hoy'], ['N', 'Nuevo evento'], ['Doble clic', 'Nuevo evento ese día'], ['Ctrl K  /', 'Buscar'], ['S', 'Sincronizar'], ['Esc', 'Cerrar']];
+    q('#mAsk .box').innerHTML = `<p>Atajos de teclado</p><dl class="keys">${k.map(([a, b]) => `<dt>${a.split('  ').map(x => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${b}</dd>`).join('')}</dl><button type="button">Cerrar</button>`;
+    q('#mAsk').onclick = e => { if (e.target.closest('button,.scrim')) closeOv(); };
+    openOv(q('#mAsk'));
   }
 
   /* ---------- búsqueda ---------- */
@@ -677,25 +727,40 @@ const M = (() => {
     q('.pill').onsubmit = quick; q('#mQuick').oninput = pillIcon;
     q('.auth').onclick = () => ensureAuth().then(() => sync(true)).catch(() => toast('No se pudo conectar. Prueba otra vez.'));
     q('#mDrawer .scrim').onclick = closeOv;
-    q('#mDrawer').onchange = e => {
-      const id = e.target.dataset.id;
-      e.target.checked ? state.hidden.delete(id) : state.hidden.add(id);
+    const navChange = async e => {
+      const t = e.target, id = t.dataset.id, set = t.dataset.set;
+      if (set === 'av') { localStorage.avisosOff = t.checked ? '0' : '1'; avPlan(); return; }
+      if (set === 'sys') {
+        if (t.checked) {
+          const p = 'Notification' in window ? await Notification.requestPermission() : 'denied';
+          if (p !== 'granted') { t.checked = false; toast('Chrome tiene bloqueadas las notificaciones de esta web: actívalas en el candado de la barra de direcciones'); return; }
+        }
+        localStorage.sysOff = t.checked ? '0' : '1'; return;
+      }
+      if (!id) return;
+      t.checked ? state.hidden.delete(id) : state.hidden.add(id);
       localStorage.hiddenCals = JSON.stringify([...state.hidden]); refresh();
     };
-    q('#mDrawer nav').addEventListener('click', async e => {
-      const a = e.target.dataset.a; if (!a) return;
-      if (a === 'widget') { await closeOv(); Native.ponerWidget(); }
-      else if (a === 'aviso') { await closeOv(); Native.probarAviso(); toast('Saldrá en 10 segundos. Prueba a bloquear el móvil.'); }
+    q('#mDrawer').onchange = navChange; q('.side').onchange = navChange;
+    const navClick = async e => {
+      const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+      if (a === 'new') openForm(null);
+      else if (a === 'keys') showKeys();
+      else if (a === 'widget') { await closeOv(); Native.ponerWidget(); }
+      else if (a === 'aviso' && NATIVE) { await closeOv(); Native.probarAviso(); toast('Saldrá en 10 segundos. Prueba a bloquear el móvil.'); }
+      else if (a === 'aviso') { await closeOv(); avTest(); }
       else if (a === 'upd') {
         await closeOv(); toast('Buscando…');
         checkUpdate(true).then(n => toast(n ? 'Actualizando…' : 'Ya tienes la última versión')).catch(() => toast('No se pudo comprobar. Revisa la conexión.'));
       } else if (a === 'sync') { const p = ensureAuth(); await closeOv(); p.then(() => sync(true)).then(ok => ok && toast('Calendario actualizado')).catch(() => toast('No se pudo conectar')); }
-      else {
+      else if (a === 'out') {
         if (state.token && window.google?.accounts) google.accounts.oauth2.revoke(state.token, () => { });
         for (const k of ['signedIn', 'tok', 'mcache', 'calcache', 'evcache', 'hint']) localStorage.removeItem(k);
         location.replace(location.pathname);
       }
-    });
+    };
+    q('#mDrawer nav').addEventListener('click', navClick); q('.side').addEventListener('click', navClick);
+    bindPC();
     q('#mFind .fh button').onclick = closeOv;
     q('#mFind input').oninput = e => { clearTimeout(ft); ft = setTimeout(() => find(e.target.value.trim()), 300); };
     q('#mFind .fr').onclick = async e => { const b = e.target.closest('[data-day]'); if (b) { await closeOv(); go(new Date(b.dataset.day + 'T00:00:00')); } };
@@ -739,12 +804,192 @@ const M = (() => {
   }
 
   function measure() {
+    layout();
     const st = q('.stage'), w = st.clientWidth; if (!w) return;
+    if (m.pc) {
+      const lanes = m.lanes; sizePC();
+      if (q('.grid') && !m.fin && !g.mode) lanes === m.lanes ? drawSides() : draw();
+      return;
+    }
+    m.lanes = LANES;
     const ch = Math.round((w - 22 - 6 * GAP) / 7 * 1.02);
     m.H = ch + GAP;
     document.querySelector('#m').style.setProperty('--ch', ch + 'px');
     q('.day').style.height = Math.max(120, st.clientHeight - m.H) + 'px';
     if (q('.grid') && !m.fin && !g.mode) { drawSides(); setP(m.p); }
+  }
+  // Ordenador: las semanas del mes llenan el alto y caben tantos eventos por día como permita la celda
+  function sizePC() {
+    const h = q('.stage').clientHeight; if (!h) return;
+    const ch = Math.max(60, Math.floor((h - 22) / m.rows) - PGAP);
+    m.H = ch + PGAP; m.lanes = Math.max(1, Math.floor((ch - 36) / 22));
+    document.querySelector('#m').style.setProperty('--ch', ch + 'px');
+  }
+  function layout() {
+    const pc = !NATIVE && mqPC.matches;
+    if (pc === m.pc && m.laid) return;
+    m.laid = true; m.pc = pc;
+    const el = document.querySelector('#m');
+    el.classList.toggle('pc', pc);
+    (pc ? el : q('.stage')).append(q('.day'));
+    q('.day').style.transform = q('.day').style.height = '';
+    q('.auth').textContent = pc ? 'Conectar con Google para ver los cambios' : 'Toca para volver a conectar con Google';
+    if (pc) { m.p = 0; renderSide(); }
+    if (q('.grid')) draw();
+  }
+
+  /* ---------- ordenador: ratón y teclado ---------- */
+  function move(n) { m.fin?.(); select(addDays(m.sel, n)); }
+  function month(dir) { if (m.fin) return; slide(dir); }
+  function bindPC() {
+    mqPC.addEventListener('change', measure);
+    q('#mPrev').onclick = () => month(-1); q('#mNext').onclick = () => month(1);
+    q('.pager').addEventListener('dblclick', e => { const c = e.target.closest('[data-d]'); if (c && m.pc) openForm(null); });
+    // Rueda o panel táctil: un mes por gesto (espera a que acabe la inercia)
+    let acc = 0, lock = false, lt;
+    q('.stage').addEventListener('wheel', e => {
+      if (!m.pc || e.ctrlKey) return;
+      clearTimeout(lt); lt = setTimeout(() => { lock = false; acc = 0; }, 180);
+      if (lock) return;
+      acc += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (Math.abs(acc) > 60) { lock = true; month(acc > 0 ? 1 : -1); acc = 0; }
+    }, { passive: true });
+    document.addEventListener('keydown', e => {
+      if (!m.on || NATIVE || !q('#mAlert').hidden) return;
+      const typing = e.target.matches?.('input,textarea,select,[contenteditable]');
+      if (e.key === 'Escape') { if (stack.length) { e.preventDefault(); closeOv(); } else if (typing) e.target.blur(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!stack.length) openSearch(); return; }
+      if (typing || stack.length || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = { ArrowLeft: () => move(-1), ArrowRight: () => move(1), ArrowUp: () => move(-7), ArrowDown: () => move(7), PageUp: () => month(-1), PageDown: () => month(1),
+        t: () => go(new Date()), n: () => openForm(null), '/': openSearch, s: () => { toast('Sincronizando…'); sync(true).then(ok => ok && toast('Calendario actualizado')); }, '?': showKeys }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      if (k) { e.preventDefault(); k(); }
+    });
+    q('#mAlert').onclick = e => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'dis') avDone(0);
+      else if (a === 'snz') avDone(PASOS[AV.step]);
+      else if (a === 'menos' || a === 'mas') { AV.step = Math.max(0, Math.min(PASOS.length - 1, AV.step + (a === 'mas' ? 1 : -1))); avPaint(); }
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && m.on) avPlan(); });
+    addEventListener('focus', () => { AV.n?.close(); AV.n = null; });
+  }
+
+  /* ---------- avisos en el ordenador: como los del móvil, mientras la web esté abierta ---------- */
+  const PASOS = [5, 10, 15, 30, 60];
+  const AV = { t: 0, tick: 0, step: 0, cur: null, test: null };
+  const avOn = () => !NATIVE && localStorage.avisosOff !== '1';
+  const sysOn = () => 'Notification' in window && Notification.permission === 'granted' && localStorage.sysOff !== '1';
+  const avData = () => { try { return JSON.parse((state.demo ? AV.demo : localStorage.avisos) || '{}'); } catch { return {}; } };
+  const remsOf = e => { const r = e.reminders, l = !r || r.useDefault ? (calOf(e.cal)?.defaultReminders || []) : (r.overrides || []); return l.filter(x => x.method === 'popup').map(x => x.minutes); };
+  // Todos los avisos que faltan por descartar: { k, t (cuándo salta), e }
+  function avList(now) {
+    const d = avData(), out = [];
+    for (const e of m.evs.values()) {
+      if (state.hidden.has(e.cal) || !calOf(e.cal)) continue;
+      const s = +evStart(e);
+      if (s < now - 2 * 864e5 || s > now + 29 * 864e5) continue;
+      for (const min of remsOf(e)) {
+        const k = `${e.cal}|${e.id}|${s}|${min}`;
+        if (!d.done?.[k]) out.push({ k, t: d.snz?.[k] || s - min * 6e4, e });
+      }
+    }
+    if (AV.test) out.push(AV.test);
+    return out.sort((a, b) => a.t - b.t);
+  }
+  function avPlan() {
+    clearTimeout(AV.t);
+    if (!m.on || !avOn()) { if (AV.cur) avHide(false); avNext(); return; }
+    const now = Date.now(), l = avList(now);
+    const due = l.filter(x => x.t <= now && +evEnd(x.e) > now - 30 * 6e4);
+    // Un aviso por evento, aunque tenga varios recordatorios vencidos
+    const seen = new Set(), pend = due.filter(x => { const id = x.e.cal + '|' + x.e.id + '|' + evStart(x.e).getTime(); return !seen.has(id) && seen.add(id); });
+    if (pend.length) avShow(pend, due); else if (AV.cur) avHide(false); // p. ej. el evento se borró
+    const nx = l.find(x => x.t > now);
+    if (nx) AV.t = setTimeout(avPlan, Math.min(nx.t - now, 6 * 36e5) + 300);
+    avNext(nx);
+  }
+  function avNext(nx) {
+    const p = m.pc && q('.side .next'); if (!p) return;
+    if (!avOn()) { p.innerHTML = 'Avisos desactivados'; return; }
+    if (nx === undefined) nx = avList(Date.now()).find(x => x.t > Date.now());
+    p.innerHTML = nx ? `Próximo aviso<b>${esc(ttl(nx.e))}</b>${avCuando(new Date(nx.t)).toLowerCase()}` : 'Sin avisos próximos';
+  }
+  function avCuando(d, all) {
+    const t = sod(new Date()), k = Math.round((sod(d) - t) / 864e5);
+    const dia = k === 0 ? 'Hoy' : k === 1 ? 'Mañana' : k === -1 ? 'Ayer' : `${d.getDate()} ${monS(d)}`;
+    return all ? dia + ', todo el día' : dia + ' ' + h12s(d);
+  }
+  const tiempo = n => { const d = Math.floor(n / 1440), h = Math.floor(n % 1440 / 60), r = n % 60; return d ? `${d} ${d === 1 ? 'día' : 'días'}${h ? ' y ' + h + ' h' : ''}` : h ? `${h} h${r ? ' ' + r + ' min' : ''}` : `${r} min`; };
+  function avShow(pend, due) {
+    const el = q('#mAlert'), x = pend[0], nuevo = AV.cur?.k !== x.k;
+    AV.cur = x; AV.due = due; AV.left = pend.length - 1;
+    el.style.setProperty('--c', evColor(x.e));
+    avPaint();
+    clearInterval(AV.tick); AV.tick = setInterval(avPaint, 20000);
+    if (el.hidden) { document.activeElement?.blur(); el.hidden = false; el.offsetWidth; el.classList.add('in'); }
+    if (nuevo) {
+      AV.step = 0; avPaint(); ring(); document.title = '🔔 ' + ttl(x.e);
+      el.querySelector('.dis').focus({ preventScroll: true });
+      if (sysOn() && (document.hidden || !document.hasFocus())) {
+        try {
+          AV.n?.close();
+          AV.n = new Notification(ttl(x.e), { body: q('#mAlert [data-a=cuando]').textContent + ' · ' + q('#mAlert [data-a=falta]').textContent, tag: 'aviso', requireInteraction: true, icon: 'icon.svg' });
+          AV.n.onclick = () => { focus(); AV.n.close(); };
+        } catch { /* sin notificaciones del sistema */ }
+      }
+    }
+  }
+  function avPaint() {
+    const x = AV.cur; if (!x) return;
+    const s = evStart(x.e), all = isAll(x.e), n = Math.round((s - Date.now()) / 6e4), set = (k, t) => { q(`#mAlert [data-a=${k}]`).textContent = t; };
+    q('#mAlertT').textContent = ttl(x.e);
+    set('cuando', avCuando(s, all)); set('cuando2', ttl(x.e) + ' · ' + avCuando(s, all));
+    set('falta', all ? '' : n > 0 ? 'Empieza en ' + tiempo(n) : n === 0 ? 'Empieza ahora' : 'Empezó hace ' + tiempo(-n));
+    set('otros', AV.left > 0 ? `y ${AV.left} ${AV.left === 1 ? 'aviso más' : 'avisos más'}` : '');
+    set('snz', PASOS[AV.step] === 60 ? 'Posponer 1 hora' : `Posponer ${PASOS[AV.step]} minutos`);
+    q('#mAlert [data-a=menos]').disabled = AV.step === 0; q('#mAlert [data-a=mas]').disabled = AV.step === PASOS.length - 1;
+  }
+  // Descartar (min = 0) o posponer: afecta a todos los recordatorios vencidos de ese evento
+  function avDone(min) {
+    const x = AV.cur; if (!x) return;
+    const id = e => e.cal + '|' + e.id + '|' + evStart(e).getTime(), now = Date.now();
+    const d = avData(); d.done ||= {}; d.snz ||= {};
+    for (const y of AV.due.filter(y => id(y.e) === id(x.e))) {
+      if (y === AV.test) { if (min) AV.test.t = now + min * 6e4; else AV.test = null; continue; }
+      if (min) d.snz[y.k] = now + min * 6e4; else { d.done[y.k] = now; delete d.snz[y.k]; }
+    }
+    for (const k in d.done) if (now - d.done[k] > 40 * 864e5) delete d.done[k]; // limpia lo viejo
+    if (state.demo) AV.demo = JSON.stringify(d); else localStorage.avisos = JSON.stringify(d); // la demo no deja rastro
+    if (min) toast(`Te lo recuerdo a las ${h12s(new Date(now + min * 6e4))}`);
+    avHide(true);
+  }
+  function avHide(next) {
+    AV.cur = null; AV.n?.close(); AV.n = null;
+    const el = q('#mAlert'); el.classList.remove('in'); clearInterval(AV.tick);
+    document.title = 'Mi Calendario';
+    setTimeout(() => { if (!AV.cur) el.hidden = true; if (next) avPlan(); }, 280);
+  }
+  function avTest() {
+    const now = Date.now(), s = new Date(now + 10 * 6e4 + 5000);
+    s.setSeconds(0, 0);
+    AV.test = { k: 'test', t: now + 5000, e: { id: 'test', cal: (state.cals.find(c => c.primary) || state.cals[0])?.id, summary: 'Prueba de aviso', start: { dateTime: s.toISOString() }, end: { dateTime: new Date(+s + 36e5).toISOString() } } };
+    if (!avOn()) { localStorage.avisosOff = '0'; renderSide(); }
+    avPlan(); toast('Saldrá en 5 segundos. Prueba a cambiar de ventana.');
+  }
+  // Sonido corto generado en el momento (sin archivos); se apaga al acabar para no gastar batería
+  function ring() {
+    try {
+      const A = AV.ac ||= new AudioContext();
+      A.resume();
+      const t0 = A.currentTime + .05;
+      for (let r = 0; r < 3; r++) for (const [f, dl] of [[880, 0], [1318.5, .15]]) {
+        const o = A.createOscillator(), gn = A.createGain(), t = t0 + r * 1.4 + dl;
+        o.type = 'sine'; o.frequency.value = f;
+        gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(.22, t + .02); gn.gain.exponentialRampToValueAtTime(.001, t + .9);
+        o.connect(gn).connect(A.destination); o.start(t); o.stop(t + 1);
+      }
+      clearTimeout(AV.mute); AV.mute = setTimeout(() => A.suspend(), 5000);
+    } catch { /* sin sonido */ }
   }
 
   // Evento nuevo para hoy, abierto desde el widget
