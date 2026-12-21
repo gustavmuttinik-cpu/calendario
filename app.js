@@ -490,6 +490,33 @@ function demoApi(path, opt) {
   return Promise.reject(new Error('Ruta demo no soportada'));
 }
 
+/* ---------- actualización automática ----------
+   Compara los archivos en uso (guardados por sw.js al cargar) con los publicados y recarga si cambian. */
+const APP_FILES = ['index.html', 'style.css', 'mobile.css', 'mobile.js', 'app.js', 'config.js'];
+const tag = r => (r?.headers.get('etag') || '').replace(/^W\//, '');
+async function checkUpdate(manual) {
+  if (!('caches' in window) || checkUpdate.busy) return false;
+  checkUpdate.busy = true;
+  try {
+    const news = (await Promise.all(APP_FILES.map(async f => {
+      const [live, used] = await Promise.all([fetch(f, { method: 'HEAD', cache: 'no-store' }), caches.match(f)]);
+      return live.ok && !!tag(live) && !!used && tag(live) !== tag(used);
+    }))).some(Boolean);
+    if (!news) return false;
+    if (!manual) {
+      if (M.busy || $('#dlg').open) return true; // no interrumpe si estás escribiendo; lo reintenta luego
+      if (Date.now() - (+sessionStorage.updated || 0) < 60000) return true; // evita recargar en bucle
+    }
+    sessionStorage.updated = Date.now();
+    location.reload();
+    return true;
+  } finally { checkUpdate.busy = false; }
+}
+const autoUpdate = () => { if (!document.hidden) checkUpdate().catch(() => { }); };
+document.addEventListener('visibilitychange', autoUpdate);
+setTimeout(autoUpdate, 4000);
+setInterval(autoUpdate, 120000);
+
 /* ---------- arranque ---------- */
 bind();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });

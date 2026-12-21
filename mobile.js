@@ -355,7 +355,7 @@ const M = (() => {
   /* ---------- menú lateral ---------- */
   function openDrawer() {
     q('#mDrawer nav').innerHTML = `<h2>Calendarios</h2>` + state.cals.map(c => `<label style="--c:${calColor(c)}"><input type="checkbox" data-id="${esc(c.id)}" ${state.hidden.has(c.id) ? '' : 'checked'}><span>${esc(c.summaryOverride || c.summary)}</span></label>`).join('') +
-      '<hr><button data-a="sync">Sincronizar ahora</button><button data-a="out">Cerrar sesión</button>';
+      '<hr><button data-a="sync">Sincronizar ahora</button><button data-a="upd">Buscar actualización</button><button data-a="out">Cerrar sesión</button>';
     openOv(q('#mDrawer'));
   }
 
@@ -395,7 +395,7 @@ const M = (() => {
     const ov = !e ? [{ method: 'popup', minutes: 10 }] : !r || r.useDefault ? defs : r.overrides || [];
     f.rem = [...new Set(ov.filter(x => x.method === 'popup').map(x => x.minutes))].sort((a, b) => a - b);
     f.mail = ov.filter(x => x.method !== 'popup'); f.remDirty = !e;
-    f.e = e; f.ro = !!e && !canWrite(calOf(e.cal)); f.color = e?.colorId || '';
+    tp.k = null; f.e = e; f.ro = !!e && !canWrite(calOf(e.cal)); f.color = e?.colorId || '';
     if (e) { f.all = isAll(e); f.s = evStart(e); f.f = f.all ? addDays(evEnd(e), -1) : evEnd(e); }
     else {
       const n = new Date(); f.all = false; f.s = new Date(m.sel);
@@ -407,7 +407,8 @@ const M = (() => {
       <div class="r tt"><input name="t" placeholder="Título" value="${esc(e?.summary || title)}" enterkeyhint="done"><button type="button" class="dot" aria-label="Color"></button><div class="sug" hidden></div></div>
       <div class="sw" hidden>${Object.entries({ '': '', ...EVC }).map(([k, c]) => `<button type="button" data-c="${k}" style="--c:${c || 'var(--cc)'}" aria-label="Color ${k || 'del calendario'}"></button>`).join('')}</div>
       <label class="r nb">${I.clock}<span>Todo el día</span><input type="checkbox" role="switch" name="all" ${f.all ? 'checked' : ''}></label>
-      <div class="when">${['s', 'f'].map(k => `<div><label><span data-l="${k}d"></span><input type="date" name="${k}d" aria-label="Fecha de ${k === 's' ? 'inicio' : 'fin'}"></label><label class="hr"><span data-l="${k}t"></span><input type="time" name="${k}t" aria-label="Hora de ${k === 's' ? 'inicio' : 'fin'}"></label></div>`).join('<i>→</i>')}</div>
+      <div class="when">${['s', 'f'].map(k => `<div><label><span data-l="${k}d"></span><input type="date" name="${k}d" aria-label="Fecha de ${k === 's' ? 'inicio' : 'fin'}"></label><button type="button" class="hr" data-tp="${k}" aria-label="Hora de ${k === 's' ? 'inicio' : 'fin'}"><span data-l="${k}t"></span></button><input type="time" name="${k}t" class="hid" tabindex="-1" aria-hidden="true"></div>`).join('<i>→</i>')}</div>
+      <div class="tp"><div><div class="tws"><div class="tw" data-t="h" aria-label="Hora"></div><b>:</b><div class="tw" data-t="m" aria-label="Minutos"></div><div class="tw" data-t="a" aria-label="a. m. o p. m."></div></div></div></div>
       <div class="rem"><button type="button" class="r" data-rem aria-expanded="false">${I.bell}<span></span>${I.chev}</button>
         <div class="fold"><div><div class="chips"></div><button type="button" class="cust" data-cust>${I.plus}<span>Personalizado</span></button></div></div></div>
       ${e ? (e.recurringEventId ? `<div class="r">${I.rep}<span>Evento que se repite</span></div>` : '') : `<label class="r">${I.rep}<select name="rep">${opts(REP, '')}</select></label>`}
@@ -430,17 +431,57 @@ const M = (() => {
     }
     fq('.when').classList.toggle('bad', f.all ? f.f < f.s : f.f <= f.s);
   }
+  /* ---------- ruedas de la hora ---------- */
+  const TR = 51, tp = { k: null, i: {}, mins: [] };
+  const tw = t => fq(`.tw[data-t=${t}]`);
+  function closeTp() {
+    tp.k = null; fq('.tp')?.classList.remove('open'); fq('.hr.on')?.classList.remove('on');
+  }
+  function openTp(k) {
+    const same = tp.k === k;
+    document.activeElement?.blur(); fold(false); closeTp();
+    if (same) return;
+    tp.k = k; fq('.tp').classList.add('open'); fq(`[data-tp=${k}]`).classList.add('on'); fillTp();
+  }
+  function fillTp() {
+    const d = f[tp.k], h = d.getHours(), rep = l => Array(41).fill(l).flat(); // repetidas: giran sin fin
+    tp.mins = [...new Set([...Array(12).keys()].map(x => x * 5).concat(d.getMinutes()))].sort((a, b) => a - b);
+    tp.i = { h: 240 + h % 12, m: tp.mins.length * 20 + tp.mins.indexOf(d.getMinutes()), a: +(h > 11) };
+    const items = { h: rep([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), m: rep(tp.mins.map(pad)), a: ['a. m.', 'p. m.'] };
+    for (const t in items) {
+      tw(t).innerHTML = items[t].map(x => `<div>${x}</div>`).join('');
+      tw(t).scrollTop = tp.i[t] * TR; tw(t).children[tp.i[t]].classList.add('cur');
+    }
+  }
+  function turn(t, i) {
+    tw(t).querySelector('.cur')?.classList.remove('cur'); tw(t).children[i].classList.add('cur'); tp.i[t] = i;
+  }
+  function spinTp(t) {
+    const el = tw(t), i = Math.min(el.children.length - 1, Math.max(0, Math.round(el.scrollTop / TR))), old = tp.i[t];
+    if (!tp.k || i === old) return;
+    turn(t, i);
+    // al pasar de 11 a 12 cambia entre a. m. y p. m.
+    if (t === 'h' && (Math.floor(i / 12) - Math.floor(old / 12)) % 2) { turn('a', 1 - tp.i.a); tw('a').scrollTop = tp.i.a * TR; }
+    const d = new Date(f[tp.k]);
+    d.setHours(tp.i.h % 12 + 12 * tp.i.a, tp.mins[tp.i.m % tp.mins.length], 0, 0);
+    setWhen(tp.k, d); paint();
+  }
+  function setWhen(k, d) {
+    if (k === 's') f.f = new Date(+f.f + (d - f.s)); // mantiene la duración
+    f[k] = d;
+  }
   function formChange(e) {
     const n = e.target.name, val = e.target.value;
     if (n === 'cal') f.cal = val;
     else if (n === 'all') { f.all = e.target.checked; if (!f.all && f.f <= f.s) f.f = new Date(+f.s + 36e5); }
     else if (/^[sf][dt]$/.test(n) && val) {
-      const k = n[0], d = new Date(f[k]), old = +f.s;
+      const k = n[0], d = new Date(f[k]);
       if (n[1] === 'd') { const [y, mo, da] = val.split('-'); d.setFullYear(+y, mo - 1, +da); }
       else { const [h, mi] = val.split(':'); d.setHours(+h, +mi, 0, 0); }
-      f[k] = d;
-      if (k === 's') f.f = new Date(+f.f + (d - old)); // mantiene la duración
+      setWhen(k, d);
+      if (tp.k) fillTp();
     }
+    if (f.all) closeTp();
     paint();
   }
   /* ---------- recordatorios ---------- */
@@ -523,7 +564,7 @@ const M = (() => {
     f.color = e.colorId || '';
     fq('[name=t]').value = e.summary; fq('[name=all]').checked = f.all;
     if (e.reminders && !e.reminders.useDefault) { f.rem = (e.reminders.overrides || []).filter(x => x.method === 'popup').map(x => x.minutes).sort((a, b) => a - b); paintRem(); }
-    fq('.sug').hidden = true; document.activeElement?.blur(); paint();
+    fq('.sug').hidden = true; document.activeElement?.blur(); closeTp(); paint();
   }
 
   const times = (all, s, e, patch) => {
@@ -636,7 +677,10 @@ const M = (() => {
     };
     q('#mDrawer nav').addEventListener('click', async e => {
       const a = e.target.dataset.a; if (!a) return;
-      if (a === 'sync') { const p = ensureAuth(); await closeOv(); p.then(() => sync(true)).then(ok => ok && toast('Calendario actualizado')).catch(() => toast('No se pudo conectar')); }
+      if (a === 'upd') {
+        await closeOv(); toast('Buscando…');
+        checkUpdate(true).then(n => toast(n ? 'Actualizando…' : 'Ya tienes la última versión')).catch(() => toast('No se pudo comprobar. Revisa la conexión.'));
+      } else if (a === 'sync') { const p = ensureAuth(); await closeOv(); p.then(() => sync(true)).then(ok => ok && toast('Calendario actualizado')).catch(() => toast('No se pudo conectar')); }
       else {
         if (state.token && window.google?.accounts) google.accounts.oauth2.revoke(state.token, () => { });
         for (const k of ['signedIn', 'tok', 'mcache', 'calcache', 'evcache', 'hint']) localStorage.removeItem(k);
@@ -648,6 +692,7 @@ const M = (() => {
     q('#mFind .fr').onclick = async e => { const b = e.target.closest('[data-day]'); if (b) { await closeOv(); go(new Date(b.dataset.day + 'T00:00:00')); } };
     const fo = q('#mForm');
     fo.addEventListener('submit', save); fo.addEventListener('change', formChange);
+    fo.addEventListener('scroll', e => { if (e.target.dataset?.t) spinTp(e.target.dataset.t); }, true);
     fo.addEventListener('input', e => { if (e.target.name === 't') suggest(); });
     const sheet = q('#mRem');
     sheet.onclick = e => {
@@ -662,7 +707,14 @@ const M = (() => {
     fo.addEventListener('click', e => {
       const t = e.target;
       if (!t.closest('.tt') && fq('.sug')) fq('.sug').hidden = true;
-      if (t.closest('[data-rem]')) { document.activeElement?.blur(); fold(!fq('.rem').classList.contains('open')); return; }
+      if (t.closest('[data-tp]')) { openTp(t.closest('[data-tp]').dataset.tp); return; }
+      const cell = t.closest('.tw>div');
+      if (cell) { // tocar un número lo elige; tocar el del centro permite escribir la hora exacta
+        if (!cell.classList.contains('cur')) cell.parentNode.scrollTo({ top: [...cell.parentNode.children].indexOf(cell) * TR, behavior: 'smooth' });
+        else { try { fq(`[name=${tp.k}t]`).showPicker(); } catch { /* navegador sin selector */ } }
+        return;
+      }
+      if (t.closest('[data-rem]')) { closeTp(); document.activeElement?.blur(); fold(!fq('.rem').classList.contains('open')); return; }
       if (!t.closest('.rem')) fold(false);
       const sel = !t.closest('select') && t.closest('label')?.querySelector('select');
       if (t.closest('[data-x]')) closeOv();
@@ -673,7 +725,7 @@ const M = (() => {
       else if (t.closest('[data-del]')) del();
       else if (t.closest('.dot')) fq('.sw').hidden = !fq('.sw').hidden;
       else if (t.closest('[data-c]')) { f.color = t.closest('[data-c]').dataset.c; fq('.sw').hidden = true; paint(); }
-      else if (/^(date|time)$/.test(t.type)) { try { t.showPicker(); } catch { /* lo abre el sistema */ } }
+      else if (t.type === 'date') { try { t.showPicker(); } catch { /* lo abre el sistema */ } }
     });
   }
 
@@ -695,5 +747,5 @@ const M = (() => {
     if (!state.demo) readCache();
     measure(); reindex(); draw(); sync(true);
   }
-  return { start, get on() { return m.on; }, parseQuick };
+  return { start, get on() { return m.on; }, get busy() { return m.on && (stack.length > 0 || !!g.mode || !!q('#mQuick').value); }, parseQuick };
 })();

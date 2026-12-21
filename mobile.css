@@ -191,3 +191,20 @@ html:has(body.m){background:#000}
 #mForm .sug mark{background:none;color:#6ea0ff}
 #mForm .sug small{font-size:12.500px;color:#a0a0a3}
 @media (prefers-reduced-motion:reduce){#m *{animation:none!important}}
+/* selector de hora */
+#mForm .when>div{position:relative;display:flex;flex-direction:column;align-items:center}
+#mForm .when label{width:100%}
+#mForm .hr{height:44px;display:grid;place-items:center;white-space:nowrap}
+#mForm .hr span{padding:4px 9px;border-radius:15px;transition:background .18s}
+#mForm .hr.on span{background:#454548;font-weight:700;color:#fafafa}
+#mForm .when .hid{pointer-events:none;top:auto;height:44px}
+#mForm .tp{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .3s var(--ease),opacity .22s,visibility .3s}
+#mForm .tp.open{grid-template-rows:1fr;opacity:1;visibility:visible;border-bottom:1px solid #353538}
+#mForm .tp>div{overflow:hidden;min-height:0}
+#mForm .tws{display:grid;grid-template-columns:32.600% 2.800% 33.200% 1fr;align-items:center;margin:17px 0}
+#mForm .tws b{font-size:25px;font-weight:600;text-align:center;line-height:1;padding-bottom:4px}
+#mForm .tw{height:153px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;padding:51px 0}
+#mForm .tw::-webkit-scrollbar{display:none}
+#mForm .tw div{height:51px;line-height:51px;text-align:center;scroll-snap-align:center;font-size:27px;color:#4c4c4f;transition:color .14s}
+#mForm .tw[data-t=a] div{font-size:20px}
+#mForm .tw .cur{color:#fafafa;font-weight:700}
