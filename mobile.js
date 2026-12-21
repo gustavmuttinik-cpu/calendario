@@ -218,10 +218,11 @@ const M = (() => {
     const badge = x => x.n > 1 ? `<em>${x.n}</em>` : '';
     const at = x => x.days > 1 ? `${x.s.getDate()} ${monS(x.s)} ${h12s(x.s)} - ${x.f.getDate()} ${monS(x.f)} ${h12s(x.f)}` : `${h12s(x.s)} - ${h12s(x.f)}`;
     const attrs = x => `data-k="${esc(key(x.e))}" style="--c:${evColor(x.e)}"`;
-    q('.list').innerHTML =
+    const main = state.cals.find(c => c.primary), off = main && state.hidden.has(main.id);
+    q('.list').innerHTML = (off ? '<button class="off" data-show>Tu calendario está oculto<b>Mostrar</b></button>' : '') + (
       cards.map(x => `<button class="card" ${attrs(x)}><span class="gl">${calGlyph}</span><span class="tx"><strong>${esc(ttl(x.e))}</strong><small>Todo el día</small></span>${badge(x)}</button>`).join('') +
       timed.map(x => `<button class="ev" ${attrs(x)}><time>${ymd(x.s) === ymd(d) ? h12(x.s) : '…'}</time><u></u><span class="tx"><strong>${esc(ttl(x.e))}</strong><small>${at(x)}${x.e.location ? ' · ' + esc(x.e.location) : ''}</small></span>${badge(x)}</button>`).join('') ||
-      '<p class="none">No hay eventos</p>';
+      (off ? '' : '<p class="none">No hay eventos</p>'));
     q('.list').scrollTop = 0;
     q('#mQuick').placeholder = `Añadir el ${d.getDate()} ${monS(d)}`;
     q('.pill').style.setProperty('--c', l[0] ? evColor(l[0].e) : '#039be5');
@@ -664,7 +665,13 @@ const M = (() => {
       if (Date.now() - m.last > 60000) sync(true);
     });
     q('.pager').onclick = e => { const c = e.target.closest('[data-d]'); if (c) { m.fin?.(); select(new Date(c.dataset.d + 'T00:00:00')); } };
-    q('.list').onclick = e => { const b = e.target.closest('[data-k]'); const x = b && m.evs.get(b.dataset.k); if (x) openForm(x); };
+    q('.list').onclick = e => {
+      if (e.target.closest('[data-show]')) {
+        state.hidden.delete(state.cals.find(c => c.primary)?.id);
+        localStorage.hiddenCals = JSON.stringify([...state.hidden]); return refresh();
+      }
+      const b = e.target.closest('[data-k]'); const x = b && m.evs.get(b.dataset.k); if (x) openForm(x);
+    };
     q('#mToday').onclick = () => go(new Date());
     q('#mMenu').onclick = openDrawer; q('#mSearch').onclick = openSearch;
     q('.pill').onsubmit = quick; q('#mQuick').oninput = pillIcon;

@@ -208,3 +208,6 @@ html:has(body.m){background:#000}
 #mForm .tw div{height:51px;line-height:51px;text-align:center;scroll-snap-align:center;font-size:27px;color:#4c4c4f;transition:color .14s}
 #mForm .tw[data-t=a] div{font-size:20px}
 #mForm .tw .cur{color:#fafafa;font-weight:700}
+/* calendario principal oculto */
+#m .off{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 16px;margin:0 0 10px;border-radius:16px;background:#1c1c1e;color:#d5d5d8;font-size:14px;text-align:left}
+#m .off b{color:#4db8f0;font-weight:700}
