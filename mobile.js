@@ -356,7 +356,7 @@ const M = (() => {
   /* ---------- menú lateral ---------- */
   function openDrawer() {
     q('#mDrawer nav').innerHTML = `<h2>Calendarios</h2>` + state.cals.map(c => `<label style="--c:${calColor(c)}"><input type="checkbox" data-id="${esc(c.id)}" ${state.hidden.has(c.id) ? '' : 'checked'}><span>${esc(c.summaryOverride || c.summary)}</span></label>`).join('') +
-      '<hr><button data-a="sync">Sincronizar ahora</button>' + (NATIVE ? '' : '<button data-a="upd">Buscar actualización</button><button data-a="out">Cerrar sesión</button>');
+      '<hr><button data-a="sync">Sincronizar ahora</button>' + (NATIVE ? '<button data-a="widget">Añadir widget a la pantalla de inicio</button><button data-a="aviso">Probar un aviso</button>' : '<button data-a="upd">Buscar actualización</button><button data-a="out">Cerrar sesión</button>');
     openOv(q('#mDrawer'));
   }
 
@@ -684,7 +684,9 @@ const M = (() => {
     };
     q('#mDrawer nav').addEventListener('click', async e => {
       const a = e.target.dataset.a; if (!a) return;
-      if (a === 'upd') {
+      if (a === 'widget') { await closeOv(); Native.ponerWidget(); }
+      else if (a === 'aviso') { await closeOv(); Native.probarAviso(); toast('Saldrá en 10 segundos. Prueba a bloquear el móvil.'); }
+      else if (a === 'upd') {
         await closeOv(); toast('Buscando…');
         checkUpdate(true).then(n => toast(n ? 'Actualizando…' : 'Ya tienes la última versión')).catch(() => toast('No se pudo comprobar. Revisa la conexión.'));
       } else if (a === 'sync') { const p = ensureAuth(); await closeOv(); p.then(() => sync(true)).then(ok => ok && toast('Calendario actualizado')).catch(() => toast('No se pudo conectar')); }
@@ -745,6 +747,14 @@ const M = (() => {
     if (q('.grid') && !m.fin && !g.mode) { drawSides(); setP(m.p); }
   }
 
+  // Evento nuevo para hoy, abierto desde el widget
+  async function nuevo() {
+    if (stack.some(o => o.el.id === 'mForm')) return; // ya hay uno a medias: no se pierde
+    while (stack.length) await closeOv();
+    m.fin?.(); m.sel = sod(new Date()); m.view = first(m.sel); refresh();
+    openForm(null);
+  }
+
   function start() {
     document.body.classList.add('m');
     document.querySelector('#m').hidden = false;
@@ -754,5 +764,5 @@ const M = (() => {
     if (!state.demo) readCache();
     measure(); reindex(); draw(); sync(true);
   }
-  return { start, sync: () => sync(true), get on() { return m.on; }, get busy() { return m.on && (stack.length > 0 || !!g.mode || !!q('#mQuick').value); }, parseQuick };
+  return { start, nuevo, sync: () => sync(true), get on() { return m.on; }, get busy() { return m.on && (stack.length > 0 || !!g.mode || !!q('#mQuick').value); }, parseQuick };
 })();

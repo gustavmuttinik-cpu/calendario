@@ -100,6 +100,7 @@ function autoLogin() {
 /* ---------- app de Android: mismas rutas, pero contra el calendario del móvil ---------- */
 const nativeWait = new Map();
 window.nativeDone = (id, ok, r) => { const w = nativeWait.get(id); nativeWait.delete(id); ok ? w?.res(r) : w?.rej(new Error(r)); };
+window.nativeNew = () => M.nuevo(); // tocar el widget
 window.nativeChanged = () => { if (!document.hidden) M.sync(); };
 function nativeApi(path, opt) {
   return new Promise((res, rej) => {
@@ -535,6 +536,6 @@ setInterval(autoUpdate, 120000);
 bind();
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
 if (new URLSearchParams(location.search).has('demo')) { state.demo = true; start(); }
-else if (NATIVE) start();
+else if (NATIVE) { start(); if (new URLSearchParams(location.search).has('nuevo')) M.nuevo(); }
 else if (isMobile() && localStorage.signedIn === '1') { restoreToken(); start(); initClient(); }
 else { showLogin(); if (window.google?.accounts) window.gsiReady(); }
