@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi Calendario</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#1a73e8">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="login" hidden>
+  <div class="card">
+    <img src="icon.svg" width="64" height="64" alt="">
+    <h1>Mi Calendario</h1>
+    <p>Tu interfaz propia sobre Google Calendar. Los datos se sincronizan con tu cuenta de Google en PC y móvil.</p>
+    <div id="setup" hidden>
+      <p class="hint">Falta tu <b>Client ID</b> de Google (mira el README, son 5 minutos). Pégalo aquí:</p>
+      <input id="clientIdInput" placeholder="xxxxxxxx.apps.googleusercontent.com">
+      <button id="saveClientId" class="primary">Guardar</button>
+    </div>
+    <button id="signIn" class="primary" hidden>Iniciar sesión con Google</button>
+    <button id="demoBtn">Probar con datos de ejemplo</button>
+    <p id="loginErr" class="err"></p>
+  </div>
+</section>
+
+<div id="shell" hidden>
+  <header>
+    <button id="menu" class="icon" aria-label="Menú">☰</button>
+    <button id="today">Hoy</button>
+    <button id="prev" class="icon" aria-label="Anterior">‹</button>
+    <button id="next" class="icon" aria-label="Siguiente">›</button>
+    <h2 id="title"></h2>
+    <span class="spacer"></span>
+    <select id="view" aria-label="Vista">
+      <option value="month">Mes</option>
+      <option value="week">Semana</option>
+      <option value="agenda">Agenda</option>
+    </select>
+    <button id="sync" class="icon" title="Sincronizar">⟳</button>
+    <button id="signOut" title="Cerrar sesión">Salir</button>
+  </header>
+
+  <div id="app">
+    <aside id="side">
+      <button id="newEvent" class="primary wide">+ Nuevo evento</button>
+      <form id="quickForm">
+        <label for="quick">Añadir rápido</label>
+        <input id="quick" placeholder="Dentista jueves 17h" autocomplete="off">
+        <small>Escribe en lenguaje natural; Google interpreta fecha y hora.</small>
+      </form>
+      <h3>Calendarios</h3>
+      <ul id="cals"></ul>
+      <h3>Avisos</h3>
+      <label class="check"><input type="checkbox" id="notif"> Notificar 10 min antes (con la app abierta)</label>
+      <p id="demoNote" class="hint" hidden>Modo demo: los cambios no se guardan en Google.</p>
+    </aside>
+    <main id="main"></main>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <form id="form" method="dialog">
+    <h3 id="dlgTitle">Evento</h3>
+    <input id="fTitle" placeholder="Título" required>
+    <label class="check"><input type="checkbox" id="fAll"> Todo el día</label>
+    <div class="row">
+      <label>Inicio<input id="fStart" type="datetime-local" required></label>
+      <label>Fin<input id="fEnd" type="datetime-local" required></label>
+    </div>
+    <label>Calendario<select id="fCal"></select></label>
+    <label>Lugar<input id="fLoc" placeholder="Añadir lugar"></label>
+    <label>Notas<textarea id="fDesc" rows="3"></textarea></label>
+    <label>Recordatorio
+      <select id="fRem">
+        <option value="default">Predeterminado</option>
+        <option value="none">Ninguno</option>
+        <option value="10">10 minutos antes</option>
+        <option value="30">30 minutos antes</option>
+        <option value="60">1 hora antes</option>
+        <option value="1440">1 día antes</option>
+      </select>
+    </label>
+    <div class="actions">
+      <button type="button" id="fDelete" class="danger">Eliminar</button>
+      <span class="spacer"></span>
+      <button type="button" id="fCancel">Cancelar</button>
+      <button type="submit" class="primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer onload="window.gsiReady&&window.gsiReady()"></script>
+</body>
+</html>
