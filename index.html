@@ -42,6 +42,15 @@
     </select>
     <button id="sync" class="icon" title="Sincronizar">⟳</button>
     <button id="signOut" title="Cerrar sesión">Salir</button>
+    <button id="more" class="icon" aria-label="Más opciones">⋮</button>
+    <div id="moreMenu" hidden>
+      <button data-view="month">Mes</button>
+      <button data-view="week">Semana</button>
+      <button data-view="agenda">Agenda</button>
+      <hr>
+      <button data-act="sync">Sincronizar</button>
+      <button data-act="out">Cerrar sesión</button>
+    </div>
   </header>
 
   <div id="app">
@@ -90,9 +99,11 @@
       <button type="button" id="fCancel">Cancelar</button>
       <button type="submit" class="primary">Guardar</button>
     </div>
+    <button type="button" id="fDelete2" class="danger mobileonly">Eliminar evento</button>
   </form>
 </dialog>
 
+<button id="fab" aria-label="Nuevo evento">+</button>
 <div id="toast" hidden></div>
 
 <script src="config.js"></script>

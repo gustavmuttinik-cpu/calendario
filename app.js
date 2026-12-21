@@ -11,8 +11,10 @@ const state = {
   events: [],
   token: null, tokenExp: 0, client: null, demo: false,
   editing: null,
+  sel: new Date(),
 };
 
+const isMobile = () => matchMedia('(max-width:760px)').matches;
 /* ---------- utilidades de fecha ---------- */
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -161,6 +163,8 @@ function render() {
     $('#title').textContent = `${fmt({ day: 'numeric', month: 'short' }, s)} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}`;
   } else $('#title').textContent = 'Próximos 30 días';
   $('#view').value = state.view;
+  $('#main').className = (isMobile() && state.view === 'month') ? 'm-month' : '';
+  $('#today').dataset.n = new Date().getDate();
   $('#main').innerHTML = state.view === 'month' ? monthHTML() : state.view === 'week' ? weekHTML() : agendaHTML();
   if (state.view === 'week') {
     const main = $('#main');
@@ -179,17 +183,32 @@ const evAttr = e => `data-id="${esc(e.id)}" data-cal="${esc(e._cal.id)}"`;
 function monthHTML() {
   const [s] = range();
   const names = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
-  let h = `<div class="dowrow">${names.map(n => `<div>${n}</div>`).join('')}</div><div class="month">`;
+  let h = '<div class="mwrap">' + `<div class="dowrow">${names.map(n => `<div>${n}</div>`).join('')}</div><div class="month">`;
   const today = ymd(new Date());
   for (let i = 0; i < 42; i++) {
     const day = addDays(s, i), evs = eventsOnDay(day);
-    const cls = ['cell', day.getMonth() !== state.date.getMonth() ? 'other' : '', ymd(day) === today ? 'today' : ''].join(' ');
+    const cls = ['cell', day.getMonth() !== state.date.getMonth() ? 'other' : '', ymd(day) === today ? 'today' : '', ymd(day) === ymd(state.sel) ? 'sel' : ''].join(' ');
     h += `<div class="${cls}" data-day="${ymd(day)}"><span class="n">${day.getDate()}</span>`;
-    h += evs.slice(0, 3).map(e => `<span class="chip ${isAll(e) ? '' : 'timed'}" style="--c:${color(e)}" ${evAttr(e)}>${isAll(e) ? '' : fmtTime(evStart(e)) + ' '}${esc(e.summary || '(sin título)')}</span>`).join('');
+    h += evs.slice(0, 3).map(e => `<span class="chip ${isAll(e) ? '' : 'timed'}" style="--c:${color(e)}" ${evAttr(e)}>${isAll(e) ? '' : '<span class="tm">' + fmtTime(evStart(e)) + ' </span>'}${esc(e.summary || '(sin título)')}</span>`).join('');
     if (evs.length > 3) h += `<div class="more">+${evs.length - 3} más</div>`;
     h += '</div>';
   }
+  return h + '</div></div>' + (isMobile() ? dayPanelHTML() : '');
+}
+
+function dayPanelHTML() {
+  const d = state.sel, evs = eventsOnDay(d);
+  let h = `<div class="daypanel"><div class="dphead"><b>${d.getDate()}</b>${esc(d.toLocaleDateString('es-ES', { weekday: 'long' }))}</div>`;
+  h += evs.length
+    ? evs.map(e => `<div class="dpev" style="--c:${color(e)}" ${evAttr(e)}><span class="bar"></span><div class="dpt"><b>${esc(e.summary || '(sin título)')}</b><small>${isAll(e) ? 'Todo el día' : fmtTime(evStart(e)) + ' – ' + fmtTime(evEnd(e))}${e.location ? ' · ' + esc(e.location) : ''}</small></div></div>`).join('')
+    : '<div class="dpempty">Sin eventos. Pulsa + para añadir uno.</div>';
   return h + '</div>';
+}
+
+function selectDay(d) {
+  state.sel = d;
+  if (d.getMonth() !== state.date.getMonth() || d.getFullYear() !== state.date.getFullYear()) { state.date = new Date(d); load(); }
+  else render();
 }
 
 function weekHTML() {
@@ -261,6 +280,7 @@ function openDialog(ev, defaults) {
   state.editing = ev || null;
   $('#dlgTitle').textContent = ev ? 'Editar evento' : 'Nuevo evento';
   $('#fDelete').hidden = !ev;
+  $('#fDelete2').hidden = !ev;
   fillCalSelect(ev?._cal.id);
   $('#fCal').disabled = !!ev;
   const all = ev ? isAll(ev) : false;
@@ -350,13 +370,18 @@ function shift(dir) {
   if (state.view === 'month') d.setMonth(d.getMonth() + dir, 1);
   else if (state.view === 'week') d.setDate(d.getDate() + 7 * dir);
   else d.setDate(d.getDate() + 30 * dir);
-  state.date = d; load();
+  state.date = d;
+  if (state.view === 'month') {
+    const t = new Date();
+    state.sel = (d.getMonth() === t.getMonth() && d.getFullYear() === t.getFullYear()) ? t : new Date(d.getFullYear(), d.getMonth(), 1);
+  }
+  load();
 }
 
 function bind() {
   $('#prev').onclick = () => shift(-1);
   $('#next').onclick = () => shift(1);
-  $('#today').onclick = () => { state.date = new Date(); load(); };
+  $('#today').onclick = () => { state.date = new Date(); state.sel = new Date(); load(); };
   $('#sync').onclick = () => { load(); toast('Sincronizando…'); };
   $('#view').onchange = e => { state.view = localStorage.view = e.target.value; load(); };
   $('#menu').onclick = () => $('#side').classList.toggle('open');
@@ -381,6 +406,17 @@ function bind() {
     localStorage.notif = e.target.checked ? '1' : '0'; scheduleNotifs();
   };
   $('#main').onclick = e => {
+    if (isMobile() && state.view === 'month') {
+      const it = e.target.closest('.daypanel [data-id]');
+      if (it) {
+        const f = state.events.find(x => x.id === it.dataset.id && x._cal.id === it.dataset.cal);
+        if (f) openDialog(f);
+        return;
+      }
+      const dc = e.target.closest('.cell');
+      if (dc) selectDay(new Date(dc.dataset.day + 'T00:00:00'));
+      return;
+    }
     const ev = e.target.closest('[data-id]');
     if (ev) {
       const f = state.events.find(x => x.id === ev.dataset.id && x._cal.id === ev.dataset.cal);
@@ -408,6 +444,28 @@ function bind() {
     localStorage.clientId = v; $('#loginErr').textContent = ''; initClient(); showLogin();
   };
   $('#demoBtn').onclick = () => { state.demo = true; start(); };
+  $('#fDelete2').onclick = deleteEvent;
+  $('#fab').onclick = () => {
+    const s = new Date(state.sel), t = new Date();
+    if (ymd(s) === ymd(t)) s.setHours(Math.min(t.getHours() + 1, 23), 0, 0, 0); else s.setHours(9, 0, 0, 0);
+    openDialog(null, { start: s });
+  };
+  $('#more').onclick = e => { e.stopPropagation(); $('#moreMenu').hidden = !$('#moreMenu').hidden; };
+  document.addEventListener('click', () => { $('#moreMenu').hidden = true; });
+  $('#moreMenu').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.view) { state.view = localStorage.view = b.dataset.view; load(); }
+    else if (b.dataset.act === 'sync') $('#sync').click();
+    else if (b.dataset.act === 'out') $('#signOut').click();
+  };
+  let tx = 0, ty = 0;
+  $('#main').addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  $('#main').addEventListener('touchend', e => {
+    if (!(isMobile() && state.view === 'month') || !e.target.closest('.mwrap')) return;
+    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) shift(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  matchMedia('(max-width:760px)').addEventListener('change', render);
   document.addEventListener('keydown', e => {
     if (e.target.matches('input,textarea,select') || $('#dlg').open) return;
     if (e.key === 't') $('#today').click();
