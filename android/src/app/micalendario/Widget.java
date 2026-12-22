@@ -18,6 +18,13 @@ import java.util.Locale;
 /** Widget 2x2: el día en grande; al deslizar, los eventos de hoy; al tocar, un evento nuevo. */
 public class Widget extends AppWidgetProvider {
     private static final String[] SEMANA = { "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM" };
+    static final int AZUL = 0xff2e86ff; // azul eléctrico, solo para el widget
+
+    /** Los colores azules de los calendarios se ven en azul eléctrico para que destaquen sobre el fondo rojo. */
+    static int electrico(int color) {
+        float[] h = new float[3]; android.graphics.Color.colorToHSV(color, h);
+        return h[0] >= 185 && h[0] <= 255 && h[1] > .3f ? AZUL : color;
+    }
 
     @Override public void onUpdate(Context c, AppWidgetManager w, int[] ids) { Reloj.enSegundoPlano(goAsync(), c); }
     @Override public void onAppWidgetOptionsChanged(Context c, AppWidgetManager w, int id, Bundle o) { Reloj.enSegundoPlano(goAsync(), c); }
@@ -48,7 +55,7 @@ public class Widget extends AppWidgetProvider {
                 RemoteViews f = new RemoteViews(c.getPackageName(), R.layout.widget_evento);
                 f.setTextViewText(R.id.titulo, e.titulo);
                 f.setTextViewText(R.id.hora, e.dia || (e.ini <= de && e.fin >= a) ? "Todo el día" : e.ini < de ? "Hasta las " + Evento.hora(e.fin) : Evento.hora(e.ini));
-                f.setInt(R.id.barra, "setColorFilter", e.color);
+                f.setInt(R.id.barra, "setColorFilter", electrico(e.color));
                 f.setOnClickFillInIntent(R.id.fila, new Intent());
                 b.addItem(n++, f);
             }

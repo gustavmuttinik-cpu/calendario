@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Negro cálido que se enrojece abajo, como el fondo de pantalla -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-  <solid android:color="#17171a"/><corners android:radius="@android:dimen/system_app_widget_background_radius"/>
+  <gradient android:angle="270" android:startColor="#0c0809" android:centerColor="#120a0c" android:endColor="#21090e"/>
+  <corners android:radius="@android:dimen/system_app_widget_background_radius"/>
+  <stroke android:width="1dp" android:color="#2a1418"/>
 </shape>
